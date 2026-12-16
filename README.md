@@ -16,8 +16,8 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-demo">Demo</a> ·
   <a href="#install">Install</a> ·
+  <a href="#try-the-demo">Demo</a> ·
   <a href="#connect-to-zabbix">Connect</a> ·
   <a href="#alert-settings">Alerts</a> ·
   <a href="#shortcuts">Shortcuts</a>
@@ -51,19 +51,24 @@ The menu previews up to three problems, highest severity first. Click the icon o
 
 <br clear="right">
 
-## Try the demo
+## Install
 
-You can try Zubbix without a server or API token. If you already installed it, run `zubbix --demo`.
+Download the **[latest release](https://github.com/nuclearcat/zubbix/releases/latest)** for Debian 12+ or Ubuntu 24.04+. Choose the `.deb` and its matching `.deb.sha256` file for your architecture. Use `amd64` for 64-bit Intel or AMD machines and `arm64` for 64-bit ARM.
 
-To build from source, use **Debian 12+** or **Ubuntu 24.04+** with [Rust 1.88 or newer](https://www.rust-lang.org/tools/install) and Cargo.
+From the folder containing both files, verify the download and install it with APT.
 
 ```sh
-sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
-    libglib2.0-dev-bin libdbus-1-dev ca-certificates python3 desktop-file-utils dpkg-dev
-git clone https://github.com/nuclearcat/zubbix.git
-cd zubbix
-make demo
+deb="zubbix_0.1.0_$(dpkg --print-architecture).deb"
+sha256sum -c "$deb.sha256" && sudo apt install "./$deb"
 ```
+
+You can also verify the build with `gh attestation verify "$deb" --repo nuclearcat/zubbix`. Launch **Zubbix** from Applications to [connect your server](#connect-to-zabbix), or [try the demo](#try-the-demo) first.
+
+> **No tray icon on GNOME?** Enable [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/). On Debian, the package is `gnome-shell-extension-appindicator`. You can still receive notifications and reopen Zubbix from Applications without a tray host.
+
+## Try the demo
+
+Run `zubbix --demo` to explore the client without a server or API token. If you're [building from source](#build-from-source), use `make demo` instead.
 
 1. Press **Ctrl+F** and search for `#4609` to find the database problem on `db-primary-01`.
 2. Select **Simulate Alert**. You'll see an alert for `node-03` even though the search hides the new row.
@@ -71,20 +76,20 @@ make demo
 
 Demo mode uses local sample data and temporary preferences. It leaves saved connections untouched, keeps alerts inside the app and opens no external links. Press **Ctrl+Q** to exit.
 
-## Install
+## Build from source
 
-With the [build dependencies](#try-the-demo) installed, run these commands from the source directory to build a package for your machine, verify its checksum and install it with APT.
+Install [Rust 1.88 or newer](https://www.rust-lang.org/tools/install) with Cargo. The packaging script uses Python 3.11 or newer, included in the supported distributions.
 
 ```sh
+sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
+    libglib2.0-dev-bin libdbus-1-dev ca-certificates python3 desktop-file-utils dpkg-dev
+git clone https://github.com/nuclearcat/zubbix.git
+cd zubbix
 make deb
-(cd dist && sha256sum -c *.deb.sha256)
-sudo apt install ./dist/zubbix_0.1.0_$(dpkg --print-architecture).deb
-zubbix
+sudo apt install ./dist/zubbix_*_$(dpkg --print-architecture).deb
 ```
 
 The package installs the launcher, notification actions, D-Bus service, icon and manual page. For a per-user installation, use `make install` and launch `~/.local/bin/zubbix`. Remove that installation with `make uninstall`. Both targets accept `PREFIX` and `DESTDIR`.
-
-> **No tray icon on GNOME?** Enable [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/). On Debian, the package is `gnome-shell-extension-appindicator`. You can still receive notifications and reopen Zubbix from Applications without a tray host.
 
 ## Connect to Zabbix
 
@@ -161,6 +166,12 @@ The client targets GTK 4.8+ and libadwaita 1.2+. GTK layouts live in `data/*.ui`
 | `make source` | Write a source archive with the lockfile, license and screenshots to `dist/`. |
 
 Tests use synthetic API responses, temporary settings and a local D-Bus peer. No live credentials are needed.
+
+### Publishing a release
+
+The [Debian packages workflow](https://github.com/nuclearcat/zubbix/actions/workflows/debs.yml) builds native packages for both architectures on pushes to `main`, pull requests and manual runs. It tests installation on Debian 12 and 13 and Ubuntu 24.04 and 26.04.
+
+To publish, update the version in `Cargo.toml`, `Cargo.lock`, `data/changelog` and the installation example above. Once the checks pass, push an annotated tag named `v<version>` with the release notes in its message. The tag build repeats the checks, attests both packages and the source archive, and publishes them with SHA-256 checksums.
 
 See the [Zabbix API](https://www.zabbix.com/documentation/current/en/manual/api), [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest/) and [GNOME notification guidelines](https://developer.gnome.org/hig/patterns/feedback/notifications.html).
 

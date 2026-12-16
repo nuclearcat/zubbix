@@ -17,11 +17,13 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 
 APP = "org.zubbix.Zubbix"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
 BINARY = TARGET / "release/zubbix"
-VERSION = re.search(r'^version = "([^"]+)"', Path("Cargo.toml").read_text(), re.M)[1]
+PACKAGE = tomllib.loads(Path("Cargo.toml").read_text())["package"]
+VERSION = PACKAGE["version"]
 SCREENSHOTS = [Path("docs/screenshots") / name for name in (
     "overview-light.png", "overview-dark.png", "compact-light.png", "compact-dark.png",
     "tray-light.png", "tray-dark.png", "setup.png", "preferences.png", "REUSE.toml",
@@ -81,7 +83,8 @@ def source():
     root = f"zubbix-{VERSION}"
     paths = [Path(name) for name in [
         ".gitignore", "Cargo.toml", "Cargo.lock", "build.rs", "Makefile", "README.md", "LICENSE",
-        "scripts/package.py", "data/copyright", "data/changelog", "data/zubbix.1",
+        ".github/workflows/debs.yml", "scripts/package.py", "data/copyright",
+        "data/changelog", "data/zubbix.1",
         f"data/{APP}.desktop", f"data/{APP}.svg", "data/style.css", "data/tray.xml",
         "data/resources.xml",
     ]]
@@ -188,7 +191,8 @@ Version: {VERSION}
 Architecture: {arch}
 Section: net
 Priority: optional
-Maintainer: Zubbix local build <build@zubbix.invalid>
+Maintainer: {PACKAGE["authors"][0]}
+Homepage: {PACKAGE["repository"]}
 Installed-Size: {size}
 Depends: {dependencies(stage, arch)}
 Recommends: default-dbus-session-bus | dbus-session-bus, gnome-keyring | keepassxc

@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+# Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
+name: Debian packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 35
+    # Build on the oldest supported userspace, natively on each CPU.
+    container: rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      GSETTINGS_BACKEND: memory
+    steps:
+      - name: Install build and test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            git build-essential ca-certificates pkg-config dpkg-dev python3 \
+            libgtk-4-dev libadwaita-1-dev libglib2.0-dev-bin libdbus-1-dev \
+            desktop-file-utils dbus-daemon xvfb xauth fonts-dejavu-core adwaita-icon-theme
+          rustup component add clippy rustfmt
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check package version and release tag
+        run: |
+          version=$(dpkg-parsechangelog -l data/changelog -S Version)
+          cargo_version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          if [[ "$version" != "$cargo_version" ]]; then
+            echo "::error::Cargo.toml and data/changelog must have the same version"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected v$version from data/changelog"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          epoch=$(dpkg-parsechangelog -l data/changelog -S Timestamp)
+          echo "SOURCE_DATE_EPOCH=$epoch" >> "$GITHUB_ENV"
+
+      - name: Run Rust checks and the GTK integration test
+        run: |
+          make check
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          make test-ui
+
+      - name: Build and verify distribution files
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          make deb
+          if [[ "$ARCH" == amd64 ]]; then make source; fi
+          cd dist
+          deb="zubbix_${VERSION}_${ARCH}.deb"
+          test "$(dpkg-deb -f "$deb" Package)" = zubbix
+          test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$ARCH"
+          sha256sum -c --strict ./*.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zubbix-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  install:
+    name: Install on ${{ matrix.system.name }} (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        system:
+          - name: Debian 12
+            image: debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          - name: Debian 13
+            image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+          - name: Ubuntu 26.04
+            image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: ${{ matrix.system.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: zubbix-${{ matrix.arch }}
+          path: dist
+      - name: Install with APT and load the packaged executable
+        working-directory: dist
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sha256sum -c --strict ./*.deb.sha256
+          apt-get update
+          apt-get install -y --no-install-recommends ./*.deb desktop-file-utils
+          desktop-file-validate /usr/share/applications/org.zubbix.Zubbix.desktop
+          version=$(dpkg-query -W -f='${Version}' zubbix)
+          test "$(LD_BIND_NOW=1 zubbix --version)" = "Zubbix $version"
+
+  release:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zubbix-*
+          merge-multiple: true
+          path: dist
+
+      - name: Verify both packages and the source archive
+        working-directory: dist
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          for file in "zubbix_${version}_"{amd64,arm64}.deb "zubbix-$version-source.tar.gz"; do
+            sha256sum "$file" | cmp - "$file.sha256"
+          done
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.deb
+            dist/*.tar.gz
+
+      - name: Publish packages, source and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Zubbix ${GITHUB_REF_NAME#v}" --notes-from-tag \
+            dist/*.deb dist/*.tar.gz dist/*.sha256

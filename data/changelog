@@ -1,10 +1,12 @@
-zubbix (0.1.0) UNRELEASED; urgency=medium
+zubbix (0.1.0) stable; urgency=medium
 
-  * Initial local build with a GTK 4 interface, tray monitor, read-only
-    Zabbix API client and desktop notifications.
+  * Initial release for amd64 and arm64 on Debian and Ubuntu.
+  * Monitor Zabbix trigger problems from a GTK 4 desktop client with
+    tray previews, configurable alerts and links to the web interface.
+  * Include a demo with fictional problems and simulated alerts.
   * License Zubbix under the GNU LGPL, version 2.1 or later.
 
- -- Zubbix local build <build@zubbix.invalid>  Wed, 16 Dec 2026 10:46:19 +0000
+ -- Denys Fedoryshchenko <denys.f@collabora.com>  Wed, 16 Dec 2026 12:34:17 +0000
 
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
