@@ -1,0 +1,6 @@
+zubbix (0.1.0) UNRELEASED; urgency=medium
+
+  * Initial local build with a GTK 4 interface, tray monitor, read-only
+    Zabbix API client and desktop notifications.
+
+ -- Zubbix local build <build@zubbix.invalid>  Wed, 16 Dec 2026 10:46:19 +0000

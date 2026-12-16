@@ -1,0 +1,574 @@
+//! Read-only Zabbix JSON-RPC. Keep authentication, remote text and URL construction
+//! out of both the desktop action interface and the user-facing error messages.
+use crate::model::{Problem, Severity};
+use reqwest::blocking::{Client, RequestBuilder, Response};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    io::Read,
+    time::Duration,
+};
+use thiserror::Error;
+use url::{Host, Url};
+use zeroize::Zeroizing;
+
+const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server(Url);
+
+impl Server {
+    pub fn parse(input: &str) -> Result<Self, Error> {
+        let input = input.trim();
+        if input.contains(['\\', '\r', '\n', '\t']) || !input.contains("://") {
+            return Err(Error::Url);
+        }
+        let mut base = Url::parse(input).map_err(|_| Error::Url)?;
+        if !matches!(base.scheme(), "https" | "http")
+            || base.host().is_none()
+            || !base.username().is_empty()
+            || base.password().is_some()
+        {
+            return Err(Error::Url);
+        }
+        // Accept a frontend URL copied from the browser without retaining its query.
+        let path = base.path().trim_end_matches('/');
+        let directory = match path.rsplit_once('/') {
+            Some((parent, "api_jsonrpc.php" | "zabbix.php" | "index.php" | "tr_events.php")) => {
+                parent
+            }
+            _ if base.query().is_some() || base.fragment().is_some() => return Err(Error::Url),
+            _ => path,
+        };
+        let normalized = format!("{directory}/");
+        base.set_path(&normalized);
+        base.set_query(None);
+        base.set_fragment(None);
+        Ok(Self(base))
+    }
+
+    pub fn requires_consent(&self) -> bool {
+        self.0.scheme() == "http"
+            && !match self.0.host() {
+                Some(Host::Domain("localhost")) => true,
+                Some(Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(Host::Ipv6(ip)) => ip.is_loopback(),
+                _ => false,
+            }
+    }
+
+    pub fn url(&self) -> &str {
+        self.0.as_str()
+    }
+
+    pub fn title(&self) -> &str {
+        self.url()
+            .split_once("://")
+            .unwrap()
+            .1
+            .trim_end_matches('/')
+    }
+
+    fn endpoint(&self) -> Url {
+        self.0.join("api_jsonrpc.php").expect("validated HTTP URL")
+    }
+
+    pub fn problems_url(&self) -> Url {
+        self.0
+            .join("zabbix.php?action=problem.view")
+            .expect("validated HTTP URL")
+    }
+
+    pub fn event_url(&self, problem: &Problem) -> Url {
+        self.0
+            .join(&format!(
+                "tr_events.php?triggerid={}&eventid={}",
+                problem.trigger, problem.event
+            ))
+            .expect("event IDs are unsigned integers")
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("Enter an HTTP or HTTPS server URL without a username or password.")]
+    Url,
+    #[error("Enter a valid API token without spaces.")]
+    Token,
+    #[error("The server took too long to respond. Check your connection and try again.")]
+    Timeout,
+    #[error("Could not connect. Check the address, network and TLS certificate.")]
+    Connection,
+    #[error("The server redirected the request. Enter the final Zabbix URL.")]
+    Redirect,
+    #[error("The server returned HTTP {0}. Check the Zabbix URL and access permissions.")]
+    Http(u16),
+    #[error("The server did not return a valid Zabbix response. Check the frontend URL.")]
+    Protocol,
+    #[error("Zabbix rejected the request. Check the API token and its permissions.")]
+    Access,
+    #[error("Zabbix 6.0 or later is required.")]
+    Version,
+    #[error("The server response exceeds 16 MiB. Limit the token’s host access.")]
+    Size,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Auth {
+    Legacy,
+    Bearer,
+}
+
+impl Auth {
+    fn detect(version: &str) -> Result<Self, Error> {
+        let mut parts = version.split('.');
+        let mut number = || {
+            parts
+                .next()
+                .and_then(|s| s.parse::<u32>().ok())
+                .ok_or(Error::Protocol)
+        };
+        match (number()?, number()?) {
+            (0..=5, _) => Err(Error::Version),
+            (6, 0..=3) => Ok(Self::Legacy),
+            _ => Ok(Self::Bearer),
+        }
+    }
+}
+
+pub type Secret = Zeroizing<String>;
+
+pub fn validate_token(token: &str) -> Result<(), Error> {
+    if token.is_empty() || token.len() > 1024 || !token.bytes().all(|c| c.is_ascii_graphic()) {
+        Err(Error::Token)
+    } else {
+        Ok(())
+    }
+}
+
+/// A session never changes its destination, even if the server returns a redirect.
+pub struct Session {
+    client: Client,
+    server: Server,
+    token: Secret,
+    auth: Option<Auth>,
+}
+
+impl Session {
+    pub fn new(server: Server, token: Secret) -> Result<Self, Error> {
+        validate_token(&token)?;
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(6))
+            .timeout(Duration::from_secs(18))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(concat!("Zubbix/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|_| Error::Connection)?;
+        Ok(Self {
+            client,
+            server,
+            token,
+            auth: None,
+        })
+    }
+
+    fn call(
+        &self,
+        send: &impl Fn(RequestBuilder) -> reqwest::Result<Response>,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, Error> {
+        let mut body = json!({"jsonrpc":"2.0", "method":method, "params":params, "id":1});
+        let mut request = self.client.post(self.server.endpoint());
+        match self.auth {
+            Some(Auth::Legacy) => body["auth"] = json!(self.token.as_str()),
+            Some(Auth::Bearer) => request = request.bearer_auth(self.token.as_str()),
+            None => debug_assert_eq!(method, "apiinfo.version"),
+        }
+        let response = send(request.json(&body)).map_err(|err| {
+            if err.is_timeout() {
+                Error::Timeout
+            } else {
+                Error::Connection
+            }
+        })?;
+        match response.status().as_u16() {
+            200..=299 => (),
+            300..=399 => return Err(Error::Redirect),
+            401 | 403 => return Err(Error::Access),
+            status => return Err(Error::Http(status)),
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_RESPONSE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Error::Connection)?;
+        if bytes.len() as u64 > MAX_RESPONSE {
+            return Err(Error::Size);
+        }
+        let mut rpc: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Protocol)?;
+        // A proxy, PHP error or the RPC error data can echo a credential. Never log it.
+        if rpc["jsonrpc"] != "2.0" {
+            return Err(Error::Protocol);
+        }
+        if rpc.get("error").is_some() {
+            return Err(Error::Access);
+        }
+        if rpc["id"] != 1 || rpc["result"].is_null() {
+            return Err(Error::Protocol);
+        }
+        Ok(rpc["result"].take())
+    }
+
+    pub fn poll(&mut self) -> Result<Vec<Problem>, Error> {
+        self.poll_with(RequestBuilder::send)
+    }
+
+    fn poll_with(
+        &mut self,
+        send: impl Fn(RequestBuilder) -> reqwest::Result<Response>,
+    ) -> Result<Vec<Problem>, Error> {
+        if self.auth.is_none() {
+            let version = self.call(&send, "apiinfo.version", json!([]))?;
+            self.auth = Some(Auth::detect(version.as_str().ok_or(Error::Protocol)?)?);
+        }
+        let result = self.call(&send, "problem.get", json!({
+            "source":0, "object":0, "recent":false,
+            "output":["eventid","objectid","clock","name","severity","acknowledged","suppressed","r_eventid"]
+        }));
+        if matches!(result, Err(Error::Access)) {
+            // Also recover after a Zabbix upgrade changes the accepted auth scheme.
+            self.auth = None;
+        }
+        let mut problems = parse_problems(&result?)?;
+        if !problems.is_empty() {
+            // One batch, never one request per problem. A restricted account may be
+            // allowed to read problems but lack permission for trigger.get.
+            let ids: BTreeSet<_> = problems.iter().map(|p| p.trigger.to_string()).collect();
+            if let Ok(result) = self.call(
+                &send,
+                "trigger.get",
+                json!({
+                    "triggerids":ids, "output":["triggerid"], "selectHosts":["name","host"]
+                }),
+            ) {
+                add_hosts(&mut problems, &result);
+            }
+        }
+        Ok(problems)
+    }
+}
+
+fn number(value: &Value) -> Result<u64, Error> {
+    value
+        .as_u64()
+        .or_else(|| value.as_str()?.parse().ok())
+        .ok_or(Error::Protocol)
+}
+
+fn flag(value: &Value) -> Result<bool, Error> {
+    match number(value)? {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Error::Protocol),
+    }
+}
+
+fn single_line(text: &str) -> String {
+    // No NULs or multi-line content in GTK properties, shell notifications or menus.
+    text.replace(char::is_control, " ")
+        .trim()
+        .chars()
+        .take(2048)
+        .collect()
+}
+
+fn parse_problems(result: &Value) -> Result<Vec<Problem>, Error> {
+    let mut seen = HashSet::new();
+    let mut problems = Vec::new();
+    for row in result.as_array().ok_or(Error::Protocol)? {
+        // An unresolved problem can have a null or zero recovery ID.
+        if let Some(id) = row.get("r_eventid").filter(|id| !id.is_null())
+            && number(id)? != 0
+        {
+            continue;
+        }
+        let event = number(&row["eventid"])?;
+        let trigger = number(&row["objectid"])?;
+        let name = single_line(row["name"].as_str().ok_or(Error::Protocol)?);
+        if event == 0 || trigger == 0 || name.is_empty() || !seen.insert(event) {
+            return Err(Error::Protocol);
+        }
+        let severity = usize::try_from(number(&row["severity"])?).map_err(|_| Error::Protocol)?;
+        problems.push(Problem {
+            event,
+            trigger,
+            name,
+            severity: *Severity::ALL.get(severity).ok_or(Error::Protocol)?,
+            started: number(&row["clock"])?,
+            acknowledged: flag(&row["acknowledged"])?,
+            suppressed: flag(&row["suppressed"])?,
+            hosts: String::new(),
+        });
+    }
+    Ok(problems)
+}
+
+fn add_hosts(problems: &mut [Problem], result: &Value) {
+    let Some(triggers) = result.as_array() else {
+        return;
+    };
+    let mut names = HashMap::new();
+    for trigger in triggers {
+        let (Ok(id), Some(hosts)) = (number(&trigger["triggerid"]), trigger["hosts"].as_array())
+        else {
+            continue;
+        };
+        let values: BTreeSet<_> = hosts
+            .iter()
+            .filter_map(|h| {
+                h["name"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| h["host"].as_str())
+            })
+            .map(single_line)
+            .filter(|s| !s.is_empty())
+            .collect();
+        let text = values.into_iter().collect::<Vec<_>>().join(", ");
+        names.insert(id, single_line(&text));
+    }
+    for p in problems {
+        if let Some(hosts) = names.get(&p.trigger) {
+            p.hosts.clone_from(hosts);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn row() -> Value {
+        json!({"eventid":"9007199254740993","objectid":"43","name":"CPU\n<hot>\0",
+            "clock":1638316800,"severity":"5","suppressed":"0","acknowledged":1,"r_eventid":"0"})
+    }
+
+    #[test]
+    fn normalized_urls_preserve_subpaths_and_only_use_event_ids() {
+        for suffix in [
+            "",
+            "/",
+            "/api_jsonrpc.php",
+            "/index.php/",
+            "/zabbix.php?action=problem.view#test",
+        ] {
+            let addr = Server::parse(&format!("https://EXAMPLE.test:8443/ops%20team/mon{suffix}"))
+                .unwrap();
+            assert_eq!(addr.title(), "example.test:8443/ops%20team/mon");
+            assert_eq!(
+                addr.endpoint().as_str(),
+                "https://example.test:8443/ops%20team/mon/api_jsonrpc.php"
+            );
+            assert_eq!(
+                addr.problems_url().as_str(),
+                "https://example.test:8443/ops%20team/mon/zabbix.php?action=problem.view"
+            );
+            let problem = parse_problems(&json!([row()])).unwrap().remove(0);
+            assert_eq!(
+                addr.event_url(&problem).as_str(),
+                "https://example.test:8443/ops%20team/mon/tr_events.php?triggerid=43&eventid=9007199254740993"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_credentials_unsupported_schemes_and_insecure_defaults() {
+        for url in [
+            "",
+            "example.org",
+            "file:///etc/passwd",
+            "ftp://a",
+            "https://u:p@site/",
+            "https://site/?token=secret",
+            "https://site/#fragment",
+            "https://site/\npath",
+        ] {
+            assert!(Server::parse(url).is_err(), "{url}");
+        }
+        for url in [
+            "http://localhost:8000",
+            "http://127.0.0.1",
+            "http://[::1]",
+            "https://a",
+        ] {
+            assert!(!Server::parse(url).unwrap().requires_consent());
+        }
+        assert!(
+            Server::parse("http://localhost.example")
+                .unwrap()
+                .requires_consent()
+        );
+        for token in ["", "a b", "a\r\nheader"] {
+            assert!(validate_token(token).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_incomplete_or_duplicate_rows_and_excludes_recoveries() {
+        let mut bad = row();
+        bad["severity"] = json!(-1);
+        assert!(parse_problems(&json!([row(), bad])).is_err());
+        assert!(parse_problems(&json!([row(), row()])).is_err());
+        let mut resolved = row();
+        resolved["r_eventid"] = json!(55);
+        let mut active = row();
+        active["r_eventid"] = Value::Null;
+        let problems = parse_problems(&json!([resolved, active])).unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].name, "CPU <hot>");
+        assert!(problems[0].acknowledged);
+        assert!(!problems[0].suppressed);
+    }
+
+    fn session() -> Session {
+        let server = Server::parse("https://monitor.example.org/mon").unwrap();
+        Session::new(server, Secret::new("test-token".into())).unwrap()
+    }
+
+    fn reply(body: Value) -> reqwest::Result<Response> {
+        Ok(http::Response::new(body.to_string()).into())
+    }
+
+    #[test]
+    fn rpc_uses_version_appropriate_auth_and_batches_host_lookups() {
+        for version in ["6.0.41", "6.4.0", "7.0.0", "7.4.5", "8.0.0"] {
+            let mut client = session();
+            let calls = Cell::new(0);
+            for _ in 0..2 {
+                let problems = client.poll_with(|builder| {
+                    let i = calls.get();
+                    calls.set(i + 1);
+                    let method = ["apiinfo.version","problem.get","trigger.get","problem.get","trigger.get"][i];
+                    let request = builder.build().unwrap();
+                    assert_eq!(request.url().path(), "/mon/api_jsonrpc.php");
+                    let body: Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                    assert_eq!(body["method"], method);
+                    let auth = request.headers().get("Authorization");
+                    if method == "apiinfo.version" {
+                        assert!(auth.is_none() && body.get("auth").is_none());
+                    } else if version.starts_with("6.0") {
+                        assert!(auth.is_none());
+                        assert_eq!(body["auth"], "test-token");
+                    } else {
+                        assert!(body.get("auth").is_none());
+                        assert_eq!(auth.unwrap(),"Bearer test-token");
+                    }
+                    let result = match method {
+                        "apiinfo.version" => json!(version),
+                        "problem.get" => {
+                            assert_eq!(body["params"]["recent"],false);
+                            let mut second = row();
+                            second["eventid"] = json!("2");
+                            json!([row(),second])
+                        },
+                        _ => {
+                            assert_eq!(body["params"]["triggerids"],json!(["43"]));
+                            json!([{"triggerid":43,"hosts":[{"name":"beta"},{"name":"","host":"alpha"}]}])
+                        },
+                    };
+                    reply(json!({"jsonrpc":"2.0","result":result,"id":1}))
+                }).unwrap();
+                assert_eq!(problems.len(), 2);
+                assert!(problems.iter().all(|p| p.hosts == "alpha, beta"));
+            }
+            assert_eq!(calls.get(), 5);
+        }
+    }
+
+    #[test]
+    fn rpc_errors_are_redacted_and_redirects_are_refused() {
+        let mut client = session();
+        let redirected = client.poll_with(|_| {
+            Ok(http::Response::builder()
+                .status(307)
+                .header("Location", "/bad")
+                .body(String::new())
+                .unwrap()
+                .into())
+        });
+        assert!(matches!(redirected, Err(Error::Redirect)));
+        let error = client
+            .poll_with(|_| reply(json!({"jsonrpc":"2.0","error":{"data":"test-token"},"id":1})))
+            .unwrap_err();
+        assert!(matches!(error, Error::Access));
+        assert!(!format!("{error:?} {error}").contains("test-token"));
+    }
+
+    #[test]
+    fn restricted_trigger_access_preserves_problem_data() {
+        let mut client = session();
+        let problems = client
+            .poll_with(|builder| {
+                let request = builder.build().unwrap();
+                let body: Value =
+                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                match body["method"].as_str().unwrap() {
+                    "apiinfo.version" => reply(json!({"jsonrpc":"2.0","id":1,"result":"7.0.1"})),
+                    "problem.get" => reply(json!({"jsonrpc":"2.0","id":1,"result":[row()]})),
+                    "trigger.get" => reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})),
+                    _ => panic!("unexpected API method"),
+                }
+            })
+            .unwrap();
+        assert_eq!(problems, parse_problems(&json!([row()])).unwrap());
+        assert!(problems[0].hosts.is_empty());
+    }
+
+    #[test]
+    fn failed_problem_auth_rechecks_version_on_next_poll() {
+        let mut client = session();
+        client.auth = Some(Auth::Legacy);
+        let rejected =
+            client.poll_with(|_| reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})));
+        assert!(matches!(rejected, Err(Error::Access)));
+        let result = client
+            .poll_with(|builder| {
+                let request = builder.build().unwrap();
+                let body: Value =
+                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                let result = match body["method"].as_str().unwrap() {
+                    "apiinfo.version" => {
+                        assert!(
+                            !request.headers().contains_key("Authorization")
+                                && body.get("auth").is_none()
+                        );
+                        json!("7.4.0")
+                    }
+                    "problem.get" => {
+                        assert_eq!(request.headers()["Authorization"], "Bearer test-token");
+                        json!([])
+                    }
+                    _ => panic!("unexpected API method"),
+                };
+                reply(json!({"jsonrpc":"2.0","id":1,"result":result}))
+            })
+            .unwrap();
+        assert!(result.is_empty());
+        assert_eq!(client.auth, Some(Auth::Bearer));
+    }
+
+    #[test]
+    fn mismatched_rpc_ids_invalid_json_and_oversized_snapshots_fail_closed() {
+        let mut client = session();
+        client.auth = Some(Auth::Bearer);
+        let mismatch = client.poll_with(|_| reply(json!({"jsonrpc":"2.0","id":9,"result":[]})));
+        assert!(matches!(mismatch, Err(Error::Protocol)));
+        let invalid = client.poll_with(|_| Ok(http::Response::new("<html>Sign in</html>").into()));
+        assert!(matches!(invalid, Err(Error::Protocol)));
+        let oversized = client
+            .poll_with(|_| Ok(http::Response::new(vec![b' '; MAX_RESPONSE as usize + 1]).into()));
+        assert!(matches!(oversized, Err(Error::Size)));
+    }
+}

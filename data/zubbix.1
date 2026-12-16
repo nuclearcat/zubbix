@@ -1,0 +1,46 @@
+.TH ZUBBIX 1
+.SH NAME
+zubbix \- monitor Zabbix problems on the Linux desktop
+.SH SYNOPSIS
+.B zubbix
+.RI [ option ]
+.SH DESCRIPTION
+On first use, enter the Zabbix frontend URL and an API token.
+The client reads current trigger problems. It opens events in the default
+browser for investigation and actions. It never acknowledges or changes events.
+.PP
+The first successful check populates the list silently.
+By default, Zubbix checks once a minute and notifies for new unacknowledged,
+unsuppressed problems of severity Warning or higher.
+Closing the window keeps the monitor running on the session bus.
+Launch Zubbix again to show it. Press Ctrl+Q to quit.
+.SH OPTIONS
+.TP
+.B \-\-background
+Start with the window hidden when a saved connection is available.
+.TP
+.B \-\-demo
+Preview the interface using sample data without reading saved settings or tokens.
+.TP
+.BR \-h ", " \-\-help
+Show usage.
+.TP
+.BR \-V ", " \-\-version
+Show the application version.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/zubbix/server.json
+Server URL and whether to look for a token in the desktop Secret Service.
+.TP
+.I $XDG_CONFIG_HOME/zubbix/preferences.json
+Polling, notification and pause settings.
+.TP
+.I $XDG_CONFIG_HOME/autostart/org.zubbix.Zubbix.desktop
+Optional start-at-login entry.
+.PP
+The default configuration directory is
+.IR ~/.config .
+.SH NOTES
+A StatusNotifierItem host supplies the tray icon. GNOME may require an
+AppIndicator extension. Desktop notifications require a working session bus
+and notification server. A problem raised and resolved between checks can be missed.

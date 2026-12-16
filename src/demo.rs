@@ -1,0 +1,66 @@
+//! A self-contained preview. No server, saved preferences or keyring access.
+use crate::model::{Problem, Severity, now};
+
+fn example(event: u64, severity: Severity, host: &str, name: &str, age: u64) -> Problem {
+    Problem {
+        event,
+        trigger: event + 1000,
+        started: now().saturating_sub(age),
+        name: name.into(),
+        hosts: host.into(),
+        severity,
+        acknowledged: false,
+        suppressed: false,
+    }
+}
+
+pub fn snapshot() -> Vec<Problem> {
+    use Severity::*;
+    vec![
+        example(
+            4609,
+            Disaster,
+            "db-primary-01",
+            "PostgreSQL is unavailable",
+            126,
+        ),
+        example(
+            4608,
+            High,
+            "api-eu-west-02",
+            "Response time above 2 seconds",
+            546,
+        ),
+        Problem {
+            acknowledged: true,
+            ..example(4607, High, "worker-04", "CPU utilization above 95%", 2100)
+        },
+        example(4606, Average, "store-01", "Free disk space below 10%", 4020),
+        example(
+            4605,
+            Warning,
+            "edge-02",
+            "Certificate expires in 7 days",
+            10860,
+        ),
+        Problem {
+            suppressed: true,
+            ..example(
+                4604,
+                Information,
+                "backup-01",
+                "Scheduled maintenance in progress",
+                86400,
+            )
+        },
+    ]
+}
+
+pub fn next(event: u64) -> Problem {
+    let (host, name) = match event % 3 {
+        0 => ("api-us-east-01", "HTTP error rate above 5%"),
+        1 => ("cache-02", "Redis connection lost"),
+        _ => ("node-03", "Zabbix agent is unreachable"),
+    };
+    example(event, Severity::Disaster, host, name, 0)
+}

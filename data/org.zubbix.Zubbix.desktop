@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Zubbix
+GenericName=Zabbix Problem Monitor
+Comment=Monitor Zabbix problems and receive desktop alerts
+Keywords=Zabbix;Monitoring;Alerts;Incidents;Infrastructure;
+Exec=zubbix
+Icon=org.zubbix.Zubbix
+Terminal=false
+StartupNotify=true
+DBusActivatable=true
+X-GNOME-UsesNotifications=true
+Categories=GNOME;GTK;System;Monitor;

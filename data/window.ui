@@ -1,0 +1,552 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <requires lib="gtk" version="4.8"/>
+  <requires lib="Adw" version="1.2"/>
+
+  <menu id="app_menu">
+    <section>
+      <item><attribute name="label">_Preferences</attribute><attribute name="action">app.preferences</attribute></item>
+      <item><attribute name="label">_Keyboard Shortcuts</attribute><attribute name="action">app.shortcuts</attribute></item>
+    </section>
+    <section>
+      <item><attribute name="label">_Quit Zubbix</attribute><attribute name="action">app.quit</attribute></item>
+    </section>
+  </menu>
+  <menu id="sort_menu">
+    <section>
+      <attribute name="label">Sort by</attribute>
+      <item><attribute name="label">Highest Severity</attribute><attribute name="action">app.sort</attribute><attribute name="target">severity</attribute></item>
+      <item><attribute name="label">Newest First</attribute><attribute name="action">app.sort</attribute><attribute name="target">newest</attribute></item>
+      <item><attribute name="label">Oldest First</attribute><attribute name="action">app.sort</attribute><attribute name="target">oldest</attribute></item>
+    </section>
+  </menu>
+  <menu id="bell_menu">
+    <section>
+      <attribute name="label">Pause notifications</attribute>
+      <item><attribute name="label">For 15 Minutes</attribute><attribute name="action">app.snooze</attribute><attribute name="target" type="i">15</attribute></item>
+      <item><attribute name="label">For 1 Hour</attribute><attribute name="action">app.snooze</attribute><attribute name="target" type="i">60</attribute></item>
+      <item><attribute name="label">For 4 Hours</attribute><attribute name="action">app.snooze</attribute><attribute name="target" type="i">240</attribute></item>
+    </section>
+    <section>
+      <item><attribute name="label">Resume Notifications</attribute><attribute name="action">app.resume</attribute></item>
+      <item><attribute name="label">Notification Settings</attribute><attribute name="action">app.preferences</attribute></item>
+    </section>
+  </menu>
+
+  <object class="GtkBox" id="loading">
+    <property name="orientation">vertical</property>
+    <child><object class="AdwHeaderBar">
+      <style><class name="flat"/></style>
+      <property name="title-widget"><object class="AdwWindowTitle"><property name="title">Zubbix</property></object></property>
+    </object></child>
+    <child><object class="GtkBox">
+      <property name="orientation">vertical</property>
+      <property name="vexpand">true</property><property name="valign">center</property>
+      <property name="spacing">12</property>
+      <child><object class="GtkSpinner">
+        <property name="spinning">true</property>
+        <property name="height-request">32</property>
+      </object></child>
+      <child><object class="GtkLabel"><property name="label">Connecting to Zabbix…</property></object></child>
+    </object></child>
+  </object>
+
+  <object class="GtkBox" id="setup">
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="AdwHeaderBar">
+        <style><class name="flat"/></style>
+        <property name="title-widget"><object class="AdwWindowTitle"><property name="title">Zubbix</property></object></property>
+        <child type="start">
+          <object class="GtkButton" id="cancel_connection">
+            <property name="label">Cancel</property><property name="action-name">app.back</property>
+            <property name="visible">false</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow">
+        <property name="hscrollbar-policy">never</property>
+        <property name="vexpand">true</property>
+        <property name="child">
+          <object class="AdwClamp">
+            <property name="maximum-size">438</property>
+            <property name="tightening-threshold">320</property>
+            <property name="margin-start">20</property><property name="margin-end">20</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="valign">center</property>
+                <property name="margin-top">12</property><property name="margin-bottom">40</property>
+                <property name="orientation">vertical</property>
+                <child><object class="GtkImage">
+                  <property name="icon-name">org.zubbix.Zubbix</property>
+                  <property name="pixel-size">88</property>
+                </object></child>
+                <child><object class="GtkLabel">
+                  <style><class name="title-1"/></style>
+                  <property name="label">Connect to Zabbix</property>
+                  <property name="margin-top">14</property>
+                  <property name="wrap">true</property>
+                  <property name="justify">center</property>
+                </object></child>
+                <child><object class="GtkLabel">
+                  <style><class name="secondary"/></style>
+                  <property name="label">See active problems in your tray and get desktop alerts.</property>
+                  <property name="wrap">true</property><property name="max-width-chars">46</property>
+                  <property name="justify">center</property>
+                  <property name="margin-top">6</property><property name="margin-bottom">24</property>
+                </object></child>
+                <child>
+                  <object class="GtkListBox" id="credentials">
+                    <style><class name="boxed-list"/></style>
+                    <property name="selection-mode">none</property>
+                    <child>
+                      <object class="AdwEntryRow" id="url">
+                        <property name="title">Server URL</property>
+                        <property name="input-purpose">url</property>
+                        <property name="tooltip-text">For example, https://monitor.example.com/zabbix</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwPasswordEntryRow" id="token">
+                        <property name="title">API Token</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow">
+                        <property name="title">Remember Token</property>
+                        <property name="subtitle">Store securely in the desktop keyring</property>
+                        <property name="activatable-widget">remember</property>
+                        <child>
+                          <object class="GtkSwitch" id="remember">
+                            <property name="valign">center</property>
+                            <property name="active">true</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child><object class="GtkLabel" id="url_hint">
+                  <style><class name="secondary"/><class name="caption"/></style>
+                  <property name="label">Example URL  ·  https://monitor.example.com/zabbix</property>
+                  <property name="margin-top">10</property><property name="wrap">true</property>
+                  <property name="justify">center</property>
+                </object></child>
+                <child><object class="GtkCheckButton" id="http_consent">
+                  <property name="visible">false</property><property name="margin-top">12</property>
+                  <property name="child"><object class="GtkLabel">
+                    <property name="wrap">true</property>
+                    <property name="label">Send my token over unencrypted HTTP. Others on the network could read it.</property>
+                    <style><class name="error"/></style>
+                  </object></property>
+                </object></child>
+                <child><object class="GtkLabel" id="setup_error">
+                  <style><class name="error"/></style>
+                  <property name="wrap">true</property><property name="justify">center</property>
+                  <property name="visible">false</property><property name="margin-top">14</property>
+                </object></child>
+                <child><object class="GtkButton" id="connect">
+                  <style><class name="suggested-action"/><class name="pill"/></style>
+                  <property name="halign">center</property><property name="margin-top">22</property>
+                  <property name="width-request">180</property>
+                  <property name="child">
+                    <object class="GtkBox">
+                      <property name="spacing">8</property><property name="halign">center</property>
+                      <child><object class="GtkSpinner" id="connect_spinner"><property name="visible">false</property></object></child>
+                      <child><object class="GtkLabel" id="connect_label"><property name="label">Connect</property></object></child>
+                    </object>
+                  </property>
+                </object></child>
+                <child><object class="GtkExpander">
+                  <property name="label">How to create an API token</property>
+                  <property name="halign">center</property><property name="margin-top">20</property>
+                  <property name="child"><object class="GtkLabel">
+                    <property name="label">In Zabbix, open your user settings and select API tokens. Create a token, then copy it here. Use an account with read access to the hosts you monitor.</property>
+                    <property name="wrap">true</property><property name="max-width-chars">44</property>
+                    <property name="margin-top">6</property>
+                    <style><class name="secondary"/></style>
+                  </object></property>
+                </object></child>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </object>
+
+  <object class="GtkBox" id="home">
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="AdwHeaderBar">
+        <property name="title-widget">
+          <object class="AdwWindowTitle" id="server_title">
+            <property name="title">Zubbix</property>
+          </object>
+        </property>
+        <child type="start"><object class="GtkButton" id="refresh">
+          <property name="tooltip-text">Refresh (Ctrl+R)</property>
+          <property name="icon-name">view-refresh-symbolic</property>
+          <property name="action-name">app.refresh</property>
+        </object></child>
+        <child type="start"><object class="GtkMenuButton" id="bell">
+          <property name="tooltip-text">Notifications</property>
+          <property name="icon-name">preferences-system-notifications-symbolic</property>
+          <property name="menu-model">bell_menu</property>
+        </object></child>
+        <child type="end"><object class="GtkMenuButton">
+          <property name="icon-name">open-menu-symbolic</property>
+          <property name="tooltip-text">Main Menu</property>
+          <property name="menu-model">app_menu</property>
+          <property name="primary">true</property>
+        </object></child>
+        <child type="end"><object class="GtkToggleButton" id="search_toggle">
+          <property name="icon-name">system-search-symbolic</property>
+          <property name="tooltip-text">Search (Ctrl+F)</property>
+        </object></child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkSearchBar" id="search_bar">
+        <property name="search-mode-enabled" bind-source="search_toggle" bind-property="active" bind-flags="bidirectional|sync-create"/>
+        <property name="child">
+          <object class="GtkSearchEntry" id="search">
+            <property name="placeholder-text">Search problems, hosts or event IDs</property>
+            <property name="width-chars">32</property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow" id="scroll">
+        <property name="vexpand">true</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="AdwClamp">
+            <property name="maximum-size">850</property><property name="tightening-threshold">600</property>
+            <property name="child">
+              <object class="GtkBox" id="problem_page">
+                <property name="orientation">vertical</property>
+                <property name="margin-start">22</property><property name="margin-end">22</property>
+                <property name="margin-top">22</property><property name="margin-bottom">22</property>
+                <child><object class="GtkBox">
+                  <property name="spacing">10</property>
+                  <child><object class="GtkLabel">
+                    <style><class name="title-1"/></style>
+                    <property name="label">Problems</property>
+                  </object></child>
+                  <child><object class="GtkLabel" id="count">
+                    <style><class name="counter"/></style>
+                    <property name="valign">center</property>
+                    <property name="label">0</property>
+                  </object></child>
+                  <child><object class="GtkBox"><property name="hexpand">true</property></object></child>
+                  <child><object class="GtkButton" id="open_server">
+                    <style><class name="flat"/></style>
+                    <property name="label">Open Zabbix ↗</property>
+                    <property name="tooltip-text">Open all problems in your browser</property>
+                    <property name="action-name">app.open</property>
+                  </object></child>
+                  <child><object class="GtkButton" id="simulate">
+                    <property name="label">Simulate Alert</property>
+                    <property name="action-name">app.simulate</property>
+                    <property name="visible">false</property>
+                  </object></child>
+                </object></child>
+                <child><object class="GtkBox">
+                  <property name="spacing">6</property><property name="margin-top">2</property>
+                  <child><object class="GtkLabel" id="status_dot">
+                    <property name="label">●</property><style><class name="status-dot"/></style>
+                  </object></child>
+                  <child><object class="GtkLabel" id="status">
+                    <property name="xalign">0</property><property name="wrap">true</property>
+                    <style><class name="secondary"/></style>
+                  </object></child>
+                  <child><object class="GtkSpinner" id="spinner"><property name="visible">false</property></object></child>
+                </object></child>
+                <child><object class="GtkBox" id="banner">
+                  <style><class name="notice"/></style>
+                  <property name="margin-top">14</property><property name="spacing">12</property>
+                  <property name="visible">false</property>
+                  <child><object class="GtkImage"><property name="icon-name">dialog-warning-symbolic</property></object></child>
+                  <child><object class="GtkLabel" id="banner_text">
+                    <property name="wrap">true</property><property name="xalign">0</property><property name="hexpand">true</property>
+                  </object></child>
+                  <child><object class="GtkButton" id="banner_settings">
+                    <property name="valign">center</property><property name="action-name">app.preferences</property>
+                    <property name="label">Settings</property>
+                  </object></child>
+                  <child><object class="GtkButton" id="dismiss_tray_tip">
+                    <property name="valign">center</property><property name="visible">false</property>
+                    <property name="icon-name">window-close-symbolic</property>
+                    <property name="tooltip-text">Dismiss Tray Tip</property>
+                    <style><class name="flat"/><class name="circular"/></style>
+                  </object></child>
+                </object></child>
+                <child><object class="GtkBox" id="filters">
+                  <property name="spacing">8</property><property name="margin-top">20</property>
+                  <property name="margin-bottom">12</property>
+                  <child><object class="GtkDropDown" id="level_filter">
+                    <property name="tooltip-text">Filter by severity</property>
+                    <property name="model"><object class="GtkStringList"><items>
+                      <item>All severities</item><item>Disaster</item><item>High</item><item>Average</item>
+                      <item>Warning</item><item>Information</item><item>Not classified</item>
+                    </items></object></property>
+                  </object></child>
+                  <child><object class="GtkDropDown" id="state_filter">
+                    <property name="tooltip-text">Filter by state</property>
+                    <property name="model"><object class="GtkStringList"><items>
+                      <item>All states</item><item>Unacknowledged</item><item>Acknowledged</item><item>Suppressed</item>
+                    </items></object></property>
+                  </object></child>
+                  <child><object class="GtkBox"><property name="hexpand">true</property></object></child>
+                  <child><object class="GtkMenuButton">
+                    <property name="icon-name">view-sort-descending-symbolic</property>
+                    <property name="tooltip-text">Sort Problems</property>
+                    <property name="menu-model">sort_menu</property>
+                  </object></child>
+                </object></child>
+                <child><object class="GtkListBox" id="list">
+                  <style><class name="boxed-list"/></style>
+                  <property name="selection-mode">none</property>
+                  <property name="activate-on-single-click">true</property>
+                </object></child>
+                <child><object class="GtkButton" id="more">
+                  <property name="halign">center</property><property name="visible">false</property>
+                  <property name="margin-top">14</property>
+                </object></child>
+                <child><object class="AdwStatusPage" id="empty">
+                  <property name="visible">false</property><property name="vexpand">true</property>
+                  <property name="child"><object class="GtkButton" id="reset_filters">
+                    <style><class name="pill"/></style>
+                    <property name="label">Clear Filters</property>
+                    <property name="halign">center</property>
+                  </object></property>
+                </object></child>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </object>
+
+  <object class="GtkBox" id="settings">
+    <property name="orientation">vertical</property>
+    <child><object class="AdwHeaderBar">
+      <property name="title-widget"><object class="AdwWindowTitle"><property name="title">Preferences</property></object></property>
+      <child type="start"><object class="GtkButton">
+        <property name="icon-name">go-previous-symbolic</property>
+        <property name="tooltip-text">Back to Problems</property><property name="action-name">app.back</property>
+      </object></child>
+    </object></child>
+    <child>
+      <object class="GtkScrolledWindow">
+        <property name="vexpand">true</property><property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="AdwClamp">
+            <property name="maximum-size">600</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="orientation">vertical</property><property name="spacing">24</property>
+                <property name="margin-start">20</property><property name="margin-end">20</property>
+                <property name="margin-top">20</property><property name="margin-bottom">24</property>
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <property name="title">Monitoring</property>
+                    <child>
+                      <object class="AdwActionRow" id="account">
+                        <property name="title">Server</property>
+                        <property name="use-markup">false</property>
+                        <property name="subtitle-lines">2</property>
+                        <property name="activatable">true</property>
+                        <child type="prefix"><object class="GtkImage"><property name="icon-name">network-server-symbolic</property></object></child>
+                        <child><object class="GtkImage"><property name="icon-name">go-next-symbolic</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="interval">
+                        <property name="title">Check for Problems</property>
+                        <property name="model"><object class="GtkStringList"><items>
+                          <item>Every 15 seconds</item><item>Every 30 seconds</item><item>Every minute</item>
+                          <item>Every 2 minutes</item><item>Every 5 minutes</item><item>Every 10 minutes</item>
+                        </items></object></property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <property name="title">Notifications</property>
+                    <property name="description">Choose which new problems trigger alerts. The list still shows all active problems.</property>
+                    <child>
+                      <object class="AdwActionRow" id="notify_row">
+                        <property name="title">Desktop Notifications</property>
+                        <property name="activatable-widget">notify</property>
+                        <child><object class="GtkSwitch" id="notify"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="minimum">
+                        <property name="title">Minimum Severity</property>
+                        <property name="model"><object class="GtkStringList"><items>
+                          <item>All severities</item><item>Information</item><item>Warning</item><item>Average</item><item>High</item><item>Disaster</item>
+                        </items></object></property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="ack_row">
+                        <property name="title">Include Acknowledged Problems</property>
+                        <property name="activatable-widget">ack</property>
+                        <child><object class="GtkSwitch" id="ack"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="suppressed_row">
+                        <property name="title">Include Suppressed Problems</property>
+                        <property name="activatable-widget">suppressed</property>
+                        <child><object class="GtkSwitch" id="suppressed"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="details_row">
+                        <property name="title">Show Problem Details</property>
+                        <property name="subtitle">Include host and problem names in notifications and the tray menu</property>
+                        <property name="activatable-widget">details</property>
+                        <child><object class="GtkSwitch" id="details"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="test_notice">
+                        <property name="title">Send Test Notification</property>
+                        <property name="activatable">true</property>
+                        <child><object class="GtkImage"><property name="icon-name">preferences-system-notifications-symbolic</property></object></child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="background_group">
+                    <property name="title">Background</property>
+                    <child>
+                      <object class="AdwActionRow">
+                        <property name="title">Show Problem Count</property>
+                        <property name="subtitle">Display a number beside the icon on supported panels</property>
+                        <property name="activatable-widget">tray_count</property>
+                        <child><object class="GtkSwitch" id="tray_count"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="login_row">
+                        <property name="title">Start at Login</property>
+                        <property name="activatable-widget">login</property>
+                        <child><object class="GtkSwitch" id="login"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child><object class="GtkButton" id="forget">
+                  <style><class name="destructive-action"/><class name="pill"/></style>
+                  <property name="label">Forget Connection…</property>
+                  <property name="halign">center</property>
+                </object></child>
+                <child><object class="GtkBox" id="forget_confirm">
+                  <property name="visible">false</property><property name="orientation">vertical</property><property name="spacing">12</property>
+                  <child><object class="GtkLabel">
+                    <property name="label">Stop monitoring, remove the saved URL and token, and turn off start at login?</property>
+                    <property name="justify">center</property><property name="wrap">true</property>
+                  </object></child>
+                  <child><object class="GtkBox">
+                    <property name="halign">center</property><property name="spacing">10</property>
+                    <child><object class="GtkButton" id="cancel_forget">
+                      <property name="label">Cancel</property><style><class name="pill"/></style>
+                    </object></child>
+                    <child><object class="GtkButton" id="do_forget">
+                      <style><class name="destructive-action"/><class name="pill"/></style>
+                      <property name="label">Forget</property>
+                    </object></child>
+                  </object></child>
+                </object></child>
+              </object>
+            </property>
+          </object>
+        </property>
+      </object>
+    </child>
+  </object>
+
+  <object class="GtkBox" id="shortcuts">
+    <property name="orientation">vertical</property>
+    <child><object class="AdwHeaderBar">
+      <property name="title-widget"><object class="AdwWindowTitle"><property name="title">Keyboard Shortcuts</property></object></property>
+      <child type="start"><object class="GtkButton">
+        <property name="icon-name">go-previous-symbolic</property>
+        <property name="tooltip-text">Back to Problems</property><property name="action-name">app.back</property>
+      </object></child>
+    </object></child>
+    <child><object class="GtkScrolledWindow">
+      <property name="vexpand">true</property><property name="hscrollbar-policy">never</property>
+      <property name="child"><object class="AdwClamp">
+        <property name="maximum-size">460</property>
+        <property name="margin-top">24</property><property name="margin-start">20</property><property name="margin-end">20</property>
+        <property name="child"><object class="AdwPreferencesGroup">
+          <child><object class="AdwActionRow">
+            <property name="title">Search</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;f</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Refresh</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;r</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Open Zabbix</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;o</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Preferences</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;comma</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Go Back or Close Search</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">Escape</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Hide Window</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;w</property></object></child>
+          </object></child>
+          <child><object class="AdwActionRow">
+            <property name="title">Quit</property>
+            <child><object class="GtkShortcutLabel"><property name="accelerator">&lt;Control&gt;q</property></object></child>
+          </object></child>
+        </object></property>
+      </object></property>
+    </object></child>
+  </object>
+
+  <object class="AdwApplicationWindow" id="window">
+    <property name="title">Zubbix</property>
+    <property name="default-width">650</property>
+    <property name="default-height">684</property>
+    <property name="width-request">340</property>
+    <property name="height-request">320</property>
+    <property name="hide-on-close">true</property>
+    <property name="content">
+      <object class="AdwToastOverlay" id="overlay">
+        <property name="child">
+          <object class="GtkStack" id="pages">
+            <property name="vhomogeneous">false</property>
+            <property name="hhomogeneous">false</property>
+            <property name="transition-type">crossfade</property>
+            <child><object class="GtkStackPage"><property name="name">loading</property><property name="child">loading</property></object></child>
+            <child><object class="GtkStackPage"><property name="name">setup</property><property name="child">setup</property></object></child>
+            <child><object class="GtkStackPage"><property name="name">home</property><property name="child">home</property></object></child>
+            <child><object class="GtkStackPage"><property name="name">settings</property><property name="child">settings</property></object></child>
+            <child><object class="GtkStackPage"><property name="name">shortcuts</property><property name="child">shortcuts</property></object></child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </object>
+</interface>

@@ -1,0 +1,8 @@
+Zubbix desktop client
+Copyright 2026 the Zubbix contributors
+
+This local build does not specify a distribution license for the application.
+
+The compiled Rust dependencies have their own licenses. Their package names,
+versions, license expressions and upstream notices are provided in
+/usr/share/doc/zubbix/NOTICES.gz. System libraries are packaged separately.

@@ -1,0 +1,5 @@
+<gresources>
+  <gresource prefix="/org/zubbix/Zubbix">
+    <file alias="icons/scalable/apps/org.zubbix.Zubbix.svg">org.zubbix.Zubbix.svg</file>
+  </gresource>
+</gresources>

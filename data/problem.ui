@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="GtkListBoxRow" id="row">
+    <property name="activatable">true</property>
+    <property name="selectable">false</property>
+    <property name="focusable">true</property>
+    <property name="child">
+      <object class="GtkBox">
+        <property name="margin-start">14</property><property name="margin-end">16</property>
+        <property name="margin-top">14</property><property name="margin-bottom">14</property>
+        <property name="spacing">14</property>
+        <child><object class="GtkLabel" id="level">
+          <property name="valign">center</property>
+          <style><class name="severity"/></style>
+        </object></child>
+        <child><object class="GtkBox">
+          <property name="orientation">vertical</property>
+          <property name="hexpand">true</property><property name="spacing">4</property>
+          <child><object class="GtkLabel" id="name">
+            <property name="xalign">0</property><property name="ellipsize">end</property>
+            <property name="wrap">true</property><property name="wrap-mode">word-char</property>
+            <property name="lines">2</property>
+            <style><class name="heading"/></style>
+          </object></child>
+          <child><object class="GtkLabel" id="host">
+            <property name="xalign">0</property><property name="ellipsize">end</property>
+            <style><class name="secondary"/><class name="meta"/></style>
+          </object></child>
+        </object></child>
+        <child><object class="GtkLabel" id="age">
+          <style><class name="secondary"/><class name="meta"/><class name="age"/></style>
+        </object></child>
+        <child><object class="GtkLabel">
+          <property name="label">↗</property><style><class name="secondary"/><class name="jump"/></style>
+        </object></child>
+      </object>
+    </property>
+  </object>
+</interface>
