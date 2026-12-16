@@ -22,6 +22,10 @@ APP = "org.zubbix.Zubbix"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", "target"))
 BINARY = TARGET / "release/zubbix"
 VERSION = re.search(r'^version = "([^"]+)"', Path("Cargo.toml").read_text(), re.M)[1]
+SCREENSHOTS = [Path("docs/screenshots") / name for name in (
+    "overview-light.png", "overview-dark.png", "compact-light.png", "compact-dark.png",
+    "tray-light.png", "tray-dark.png", "setup.png", "preferences.png", "REUSE.toml",
+)]
 
 
 def desktop_exec(executable):
@@ -83,6 +87,7 @@ def source():
     ]]
     paths.extend(Path("src").rglob("*.rs"))
     paths.extend(Path("data").glob("*.ui"))
+    paths.extend(SCREENSHOTS)
     buf = io.BytesIO()
     with tarfile.open(mode="w", fileobj=buf) as archive:
         for path in sorted(paths):
@@ -168,6 +173,12 @@ def deb():
         docs = root / "usr/share/doc/zubbix"
         docs.mkdir(parents=True)
         shutil.copyfile("README.md", docs / "README.md")
+        # Keep the README's relative image links usable offline.
+        (docs / "data").mkdir()
+        (docs / f"data/{APP}.svg").symlink_to(f"../../../icons/hicolor/scalable/apps/{APP}.svg")
+        for asset in SCREENSHOTS:
+            (docs / asset.parent).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(asset, docs / asset)
         shutil.copyfile("data/copyright", docs / "copyright")
         (docs / "changelog.gz").write_bytes(gzip.compress(Path("data/changelog").read_bytes(), mtime=0))
         (docs / "NOTICES.gz").write_bytes(gzip.compress(notices().encode(), mtime=0))

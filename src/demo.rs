@@ -25,7 +25,7 @@ pub fn snapshot() -> Vec<Problem> {
             4609,
             Disaster,
             "db-primary-01",
-            "PostgreSQL is unavailable",
+            "Database is unavailable",
             126,
         ),
         example(
@@ -63,8 +63,8 @@ pub fn snapshot() -> Vec<Problem> {
 pub fn next(event: u64) -> Problem {
     let (host, name) = match event % 3 {
         0 => ("api-us-east-01", "HTTP error rate above 5%"),
-        1 => ("cache-02", "Redis connection lost"),
-        _ => ("node-03", "Zabbix agent is unreachable"),
+        1 => ("cache-02", "Cache connection lost"),
+        _ => ("node-03", "Monitoring agent is unreachable"),
     };
     example(event, Severity::Disaster, host, name, 0)
 }

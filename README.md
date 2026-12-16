@@ -4,96 +4,168 @@
   Author: Denys Fedoryshchenko <denys.f@collabora.com>
 -->
 
-# Zubbix
+<p align="center">
+  <img src="data/org.zubbix.Zubbix.svg" width="80" height="80" alt="">
+</p>
 
-Zubbix is a Rust desktop client for monitoring active Zabbix trigger problems on Debian and Ubuntu. It runs in the system tray, sends desktop notifications and opens event details in your default browser. All Zabbix API requests are read-only.
+<h1 align="center">Zubbix</h1>
+
+<p align="center">
+  <strong>Zabbix alerts in your Linux system tray</strong><br>
+  Review active problems, get desktop alerts and open events in your browser.
+</p>
+
+<p align="center">
+  <a href="#try-the-demo">Demo</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#connect-to-zabbix">Connect</a> ·
+  <a href="#alert-settings">Alerts</a> ·
+  <a href="#shortcuts">Shortcuts</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 520px) and (prefers-color-scheme: dark)" srcset="docs/screenshots/compact-dark.png">
+    <source media="(max-width: 520px)" srcset="docs/screenshots/compact-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+    <img src="docs/screenshots/overview-light.png" width="560" alt="Seven sample problems sorted by severity. The newest alert reports an unreachable monitoring agent on node-03.">
+  </picture>
+  <br>
+  <em>All hosts, server addresses and incidents shown here are fictional.</em>
+</p>
+
+Zubbix is a native client for **Debian and Ubuntu** built with Rust, GTK 4 and libadwaita. It uses the Zabbix 6.0+ API for read-only monitoring. You can acknowledge problems, leave comments and take other actions in the Zabbix web interface.
+
+## From the tray
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tray-dark.png">
+  <img align="right" width="380" src="docs/screenshots/tray-light.png" alt="Tray menu with three problem previews, refresh, a one-hour pause and preferences.">
+</picture>
+
+The **tray icon** reflects the highest active severity. Supported panels show a problem count beside it. Pause bars mean alerts are muted. An exclamation mark means the last check failed.
+
+The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** for the full list. Search by host, problem, severity or event ID, then filter by state or sort by age. Select a row or a tray preview to open the event in your browser.
+
+**Closing the window keeps monitoring active.** Reopen Zubbix from the tray or your application launcher. Choose **Quit** to stop.
+
+<br clear="right">
+
+## Try the demo
+
+You can try Zubbix without a server or API token. If you already installed it, run `zubbix --demo`.
+
+To build from source, use **Debian 12+** or **Ubuntu 24.04+** with [Rust 1.88 or newer](https://www.rust-lang.org/tools/install) and Cargo.
+
+```sh
+sudo apt install git build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
+    libglib2.0-dev-bin libdbus-1-dev ca-certificates python3 desktop-file-utils dpkg-dev
+git clone https://github.com/nuclearcat/zubbix.git
+cd zubbix
+make demo
+```
+
+1. Press **Ctrl+F** and search for `#4609` to find the database problem on `db-primary-01`.
+2. Select **Simulate Alert**. You'll see an alert for `node-03` even though the search hides the new row.
+3. Choose **View** to clear the filter and highlight the new event.
+
+Demo mode uses local sample data and temporary preferences. It leaves saved connections untouched, keeps alerts inside the app and opens no external links. Press **Ctrl+Q** to exit.
 
 ## Install
 
-The build targets Debian 12 or later and Ubuntu 24.04 or later with GTK 4.8+, libadwaita 1.2+ and a user D-Bus session. A local Debian package installs the executable, launcher, notification identity, D-Bus service, icon and manual page.
+With the [build dependencies](#try-the-demo) installed, run these commands from the source directory to build a package for your machine, verify its checksum and install it with APT.
 
 ```sh
-sudo apt install ./dist/zubbix_0.1.0_$(dpkg --print-architecture).deb
-zubbix --demo
-```
-
-Use **Simulate Alert** to try a new incident with sample data. Demo mode has a separate application identity and does not request credentials, read the saved server, modify preferences, send system notifications or open live events. Quit the demo and launch **Zubbix** from Applications to connect.
-
-### Build from source
-
-Use a current stable Rust toolchain (Rust 1.88 or newer) with Cargo. On Debian or Ubuntu, install the native build dependencies first.
-
-```sh
-sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
-    libglib2.0-dev-bin libdbus-1-dev ca-certificates python3 \
-    desktop-file-utils dpkg-dev
-make check
 make deb
+(cd dist && sha256sum -c *.deb.sha256)
+sudo apt install ./dist/zubbix_0.1.0_$(dpkg --print-architecture).deb
+zubbix
 ```
 
-`make deb` builds for the local architecture and writes the package and a SHA-256 checksum to `dist/`. `make source` creates a source archive with the locked dependency versions. To verify the artifacts, run `(cd dist && sha256sum -c *.sha256)`. For a per-user installation, run `make install` and use `make uninstall` to remove that installation. The default prefix is `~/.local`. Both targets accept `PREFIX` and `DESTDIR`.
+The package installs the launcher, notification actions, D-Bus service, icon and manual page. For a per-user installation, use `make install` and launch `~/.local/bin/zubbix`. Remove that installation with `make uninstall`. Both targets accept `PREFIX` and `DESTDIR`.
 
-For development, `cargo run --locked -- --demo` previews the interface. Install the application to give GNOME its desktop file and D-Bus service for notification actions.
+> **No tray icon on GNOME?** Enable [AppIndicator and KStatusNotifierItem Support](https://extensions.gnome.org/extension/615/appindicator-support/). On Debian, the package is `gnome-shell-extension-appindicator`. You can still receive notifications and reopen Zubbix from Applications without a tray host.
 
-## Connect
+## Connect to Zabbix
 
-1. Open **Zubbix**. Enter the address of the frontend, for example `https://monitor.example.com/zabbix`. A URL ending in `api_jsonrpc.php` also works. Keep any reverse proxy path.
-2. In Zabbix, open the API tokens page in your user settings. Create a token with read access to the hosts you need. The account must be allowed to use `problem.get`. The client uses `trigger.get` to display host names. Without that permission you can still see problems and their trigger IDs.
-3. Paste the token into **API Token**. Leave **Remember Token** enabled to use the desktop keyring, or turn it off for a session-only connection.
-4. Choose **Connect**. The client checks the server and token before saving the connection. Current problems appear immediately. The first successful check is silent.
-5. In **Preferences**, choose the check interval, alert threshold, acknowledgment and suppression rules, notification privacy and optional **Start at Login**.
+1. Launch **Zubbix** and enter your frontend URL, such as `https://monitor.example.test/zabbix/`. Keep any reverse proxy path. An address ending in `api_jsonrpc.php` also works.
+2. In Zabbix, create an API token for an account with read access to the hosts you monitor. Allow [`problem.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) to list problems and [`trigger.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) to display host names. If the second call is unavailable, Zubbix shows trigger IDs.
+3. Paste the token into **API Token**. Leave **Remember Token** on to use your desktop keyring, or turn it off for a session-only connection.
+4. Select **Connect**. Zubbix verifies the connection before saving it. The first successful check fills the list silently.
+5. Open **Preferences** and choose **Send Test Notification**. Enable **Start at Login** if you want Zubbix to start hidden with a saved token.
 
-The default check interval is one minute. New, unacknowledged and unsuppressed problems at Warning severity or higher generate alerts. The list includes all active trigger problems accessible to the token. The severity filter in the window only affects the list.
+<p align="center">
+  <img src="docs/screenshots/setup.png" width="385" alt="Connection form with a fictional server URL, an empty API token field and instructions for creating a token.">
+  <img src="docs/screenshots/preferences.png" width="385" alt="Dark theme preferences showing a one-minute check interval, Warning threshold, privacy controls and background settings.">
+</p>
 
-## Everyday use
+## Alert settings
 
-- Activate the tray icon or choose **Show Problems**. Some panels always show a menu on primary click. Launching Zubbix again presents the running application.
-- The tray menu previews up to three problems, ordered by highest severity and then newest first. Select a preview to open that event in your browser. **Show Problem Count** displays a count beside the icon on panels that support it.
-- Search by problem, host, severity or event ID. Use `#1234` to match an exact event ID. Combine a severity and a state filter, then sort by severity, newest or oldest. Hover over a row to see the full text, start time and event ID.
-- Activate a row to open the event in your browser. The browser uses your normal Zabbix login. The API token is never included in links.
-- A desktop alert shows the severity, host and problem name. Selecting it opens the list at the new event. A separate action opens the browser. While Zubbix has focus, an in-app alert offers a **View** button. A burst of problems produces one summary with the highest severity first.
-- Use the bell to pause alerts for 15 minutes, one hour or four hours. Checks continue while paused. Missed alerts are not replayed when notifications resume.
-- Closing the window leaves monitoring active. Use **Quit Zubbix** to stop. The tray icon changes color with the highest active severity, shows pause bars when muted and displays an exclamation mark after a failed check.
+By default, Zubbix checks **every minute** and alerts you to new **Warning or higher** problems that are neither acknowledged nor suppressed. The list includes every active trigger problem the token can read. Filtering the list leaves your alert settings unchanged.
+
+| In Preferences | What you can change |
+| --- | --- |
+| Check for Problems | Choose an interval from 15 seconds to 10 minutes. |
+| Minimum Severity | Select the lowest severity that should interrupt you. |
+| Include Acknowledged / Suppressed | Include either group in new alerts independently. |
+| Show Problem Details | Turn off host and problem names in notifications and remove tray previews. |
+| Show Problem Count | Show a count beside the tray icon on supported panels. |
+
+Select a desktop notification to reveal the problem, or use **Open in Zabbix** to go straight to the event. When several problems arrive together, Zubbix groups them and shows the highest severity first. While the window has focus, you get a single in-app alert with a **View** button.
+
+Use the bell to pause notifications for **15 minutes**, **1 hour** or **4 hours**. Checks continue, and paused alerts are never replayed.
+
+## Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+F | Search |
-| Ctrl+R or F5 | Check now |
-| Ctrl+O | Open Zabbix problems in the browser |
-| Ctrl+, | Preferences |
-| Ctrl+? | Keyboard shortcuts |
-| Escape or Alt+Left | Close search or go back |
-| Ctrl+W | Hide the window |
-| Ctrl+Q | Quit |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Search. Use `#1234` for an exact event ID. |
+| <kbd>Ctrl</kbd> + <kbd>R</kbd> or <kbd>F5</kbd> | Check now |
+| <kbd>Ctrl</kbd> + <kbd>O</kbd> | Open the Zabbix problems page in your browser |
+| <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open Preferences |
+| <kbd>Ctrl</kbd> + <kbd>?</kbd> | Show keyboard shortcuts |
+| <kbd>Esc</kbd> or <kbd>Alt</kbd> + <kbd>←</kbd> | Close search or go back |
+| <kbd>Ctrl</kbd> + <kbd>W</kbd> | Hide the window |
+| <kbd>Ctrl</kbd> + <kbd>Q</kbd> | Quit Zubbix |
 
-## Desktop integration
+## Privacy and reliability
 
-A panel must support StatusNotifierItem and DBusMenu. Ubuntu's default GNOME session usually includes AppIndicators. On GNOME without a tray, install and enable the AppIndicator and KStatusNotifierItem Support extension (Debian package `gnome-shell-extension-appindicator`) and log out and back in if necessary. Without a tray host you can still use notifications and reopen the running client from Applications.
+<details>
+<summary><strong>Where do my token and settings go?</strong></summary>
 
-Enable notifications for Zubbix in your desktop settings and choose **Send Test Notification** in Preferences to check delivery. Do Not Disturb and lock-screen privacy settings also apply. Turn off **Show Problem Details** to hide host and problem names in notifications and remove the tray previews. If the session bus itself is unavailable, keep the window open.
+- Saved tokens go to the Linux Secret Service under `org.zubbix.Zubbix`, keyed by the normalized server URL. If the keyring cannot save the token, Zubbix warns you and keeps the connection in memory for this session.
+- The browser uses your normal Zabbix login. Links never include the API token. Use HTTPS with a certificate trusted by your system. Zubbix refuses redirects and requires explicit consent for unencrypted remote HTTP.
+- Private JSON files under `$XDG_CONFIG_HOME/zubbix/` (normally `~/.config/zubbix/`) store the URL and preferences. Zubbix stores no problem history on disk. Your desktop may retain past notifications.
+- **Forget Connection** removes the local profile, saved credential and optional `$XDG_CONFIG_HOME/autostart/org.zubbix.Zubbix.desktop` entry. Revoke the token in Zabbix if you want to invalidate it on the server.
 
-**Start at Login** requires a saved token and creates a user autostart entry with `--background`. A missing token or locked keyring brings up setup. **Forget Connection** removes the local server profile, deletes the saved credential and turns off automatic startup. It does not revoke the token on the Zabbix server.
+</details>
 
-## Data and reliability
+<details>
+<summary><strong>What happens if a check fails or an alert is missing?</strong></summary>
 
-- Settings live in `$XDG_CONFIG_HOME/zubbix/` (normally `~/.config/zubbix/`). Private, atomically replaced JSON files store the server URL, keyring preference and monitoring preferences. The optional login entry is `$XDG_CONFIG_HOME/autostart/org.zubbix.Zubbix.desktop`.
-- Saved tokens use the Linux Secret Service, such as GNOME Keyring, under `org.zubbix.Zubbix` and the normalized server URL. If storage fails, the client warns you and continues with the in-memory token. There is no plaintext token file, command-line token or environment variable. The application stores no problem history on disk. Your desktop may keep notification history.
-- Use HTTPS. System trust roots are used, including locally installed CAs. The client refuses redirects and never disables certificate verification. Remote plain HTTP requires an explicit warning acknowledgment and exposes the token to the network.
-- Zabbix 6.0–6.2 uses the legacy JSON-RPC auth field. From 6.4 onward the client sends a bearer token. `apiinfo.version` runs without credentials. A failed check preserves the previous list, marks it stale and retries with backoff capped at 15 minutes. Three consecutive failures trigger one monitoring warning when alerts are enabled.
-- Monitoring uses periodic snapshots of unresolved trigger problems. A problem that starts and clears between checks can be missed. Host labels come from a batched trigger lookup. The 16 MiB response limit prevents unbounded downloads. Invalid or oversized problem snapshots cannot clear the last successful list.
+- Zubbix keeps the last successful list visible, marks it stale and retries with increasing delays up to 15 minutes. Three consecutive failures trigger one monitoring warning when notifications are enabled.
+- Checks read snapshots of unresolved trigger problems. An incident that starts and clears between checks can be missed. Shorten the interval if brief incidents matter.
+- Check your desktop notification permissions, Do Not Disturb and lock-screen privacy settings. If no session bus is available, keep the window open.
+- Zubbix supports Zabbix 6.0 and later. It checks `apiinfo.version` without credentials, then uses JSON-RPC authentication for 6.0–6.2 or a bearer token from 6.4 onward. Responses are limited to 16 MiB. Invalid or oversized snapshots cannot clear a valid list.
 
-## Verification
+</details>
 
-`make check` runs unit tests, formatting, strict Clippy checks and desktop file validation. The tests use synthetic API responses, private temporary files and a D-Bus peer on local pipes. No live credentials are needed. For a GTK integration test on a development machine, install `xvfb xauth dbus-daemon` and run `make test-ui`.
+## Development
 
-The GTK layout is in `data/*.ui`. Rust owns application state, the monitoring worker, API validation, storage, notification actions and the tray protocol. The application uses GLib and GIO Rust bindings and a small, isolated GTK/libadwaita C ABI bridge in `src/native.rs`.
+The client targets GTK 4.8+ and libadwaita 1.2+. GTK layouts live in `data/*.ui`. Rust handles monitoring, API validation, storage, notification actions and the tray protocol. The GTK and libadwaita C bindings are isolated in `src/native.rs`.
 
-Protocol references include the Zabbix [API](https://www.zabbix.com/documentation/current/en/manual/api), [problem.get](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) and [trigger.get](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) documentation, the [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest/) and the [GNOME notification guidelines](https://developer.gnome.org/hig/patterns/feedback/notifications.html).
+| Command | Purpose |
+| --- | --- |
+| `make check` | Run tests, Rust formatting checks, Clippy and desktop file validation. |
+| `make test-ui` | Test the GTK workflow in a private session. Requires `xvfb xauth dbus-daemon`. |
+| `make source` | Write a source archive with the lockfile, license and screenshots to `dist/`. |
+
+Tests use synthetic API responses, temporary settings and a local D-Bus peer. No live credentials are needed.
+
+See the [Zabbix API](https://www.zabbix.com/documentation/current/en/manual/api), [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest/) and [GNOME notification guidelines](https://developer.gnome.org/hig/patterns/feedback/notifications.html).
 
 ## License
 
-Copyright (C) 2026 Collabora Ltd.
+Zubbix is available under the [GNU Lesser General Public License, version 2.1 or later](https://spdx.org/licenses/LGPL-2.1-or-later.html). The full text is in `LICENSE`.
 
-Written by Denys Fedoryshchenko <denys.f@collabora.com>.
-
-Zubbix is distributed under the [GNU Lesser General Public License, version 2.1 or later](https://spdx.org/licenses/LGPL-2.1-or-later.html). The full text of version 2.1 is in `LICENSE` in the source tree.
+Copyright (C) 2026 Collabora Ltd. Written by Denys Fedoryshchenko <denys.f@collabora.com>.
