@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+// Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 //! Domain types and pure monitoring decisions. Nothing here requires a display or D-Bus.
 use serde::{Deserialize, Serialize};
 use std::{

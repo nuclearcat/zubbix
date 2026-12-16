@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+# Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 """Install a narrow allowlist of build products, directly or in a local .deb."""
 import argparse
 import gzip
@@ -72,7 +76,7 @@ def source():
     """Make a reproducible source archive without including local settings or build files."""
     root = f"zubbix-{VERSION}"
     paths = [Path(name) for name in [
-        ".gitignore", "Cargo.toml", "Cargo.lock", "build.rs", "Makefile", "README.md",
+        ".gitignore", "Cargo.toml", "Cargo.lock", "build.rs", "Makefile", "README.md", "LICENSE",
         "scripts/package.py", "data/copyright", "data/changelog", "data/zubbix.1",
         f"data/{APP}.desktop", f"data/{APP}.svg", "data/style.css", "data/tray.xml",
         "data/resources.xml",

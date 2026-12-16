@@ -1,7 +1,21 @@
 Zubbix desktop client
-Copyright 2026 the Zubbix contributors
 
-This local build does not specify a distribution license for the application.
+SPDX-License-Identifier: LGPL-2.1-or-later
+SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
+Zubbix is free software. You can redistribute it and/or modify it under
+the terms of the GNU Lesser General Public License as published by the
+Free Software Foundation, either version 2.1 of the License, or (at your
+option) any later version.
+
+Zubbix is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY, without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public
+License for more details.
+
+On Debian and Ubuntu, the full text of version 2.1 is available in
+/usr/share/common-licenses/LGPL-2.1. The source tree includes it in LICENSE.
 
 The compiled Rust dependencies have their own licenses. Their package names,
 versions, license expressions and upstream notices are provided in

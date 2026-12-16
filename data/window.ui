@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+  SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+  Author: Denys Fedoryshchenko <denys.f@collabora.com>
+-->
+
 <interface>
   <requires lib="gtk" version="4.8"/>
   <requires lib="Adw" version="1.2"/>

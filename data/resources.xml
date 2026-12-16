@@ -1,3 +1,9 @@
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+  SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+  Author: Denys Fedoryshchenko <denys.f@collabora.com>
+-->
+
 <gresources>
   <gresource prefix="/org/zubbix/Zubbix">
     <file alias="icons/scalable/apps/org.zubbix.Zubbix.svg">org.zubbix.Zubbix.svg</file>

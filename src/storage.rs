@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+// Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 //! XDG files contain preferences and the normalized frontend URL only. Tokens
 //! belong to the Secret Service and are keyed by the exact server URL.
 use crate::{

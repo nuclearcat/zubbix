@@ -1,11 +1,17 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+# Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 [package]
 name = "zubbix"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 description = "A desktop monitor for Zabbix problems on Linux"
+authors = ["Denys Fedoryshchenko <denys.f@collabora.com>"]
+license = "LGPL-2.1-or-later"
 publish = false
-include = ["src/**", "data/**", "Cargo.toml", "Cargo.lock", "build.rs", "README.md"]
+include = ["src/**", "data/**", "Cargo.toml", "Cargo.lock", "build.rs", "README.md", "LICENSE"]
 
 [dependencies]
 async-channel = "2.5"

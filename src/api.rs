@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+// Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 //! Read-only Zabbix JSON-RPC. Keep authentication, remote text and URL construction
 //! out of both the desktop action interface and the user-facing error messages.
 use crate::model::{Problem, Severity};

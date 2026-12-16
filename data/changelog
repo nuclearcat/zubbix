@@ -2,5 +2,10 @@ zubbix (0.1.0) UNRELEASED; urgency=medium
 
   * Initial local build with a GTK 4 interface, tray monitor, read-only
     Zabbix API client and desktop notifications.
+  * License Zubbix under the GNU LGPL, version 2.1 or later.
 
  -- Zubbix local build <build@zubbix.invalid>  Wed, 16 Dec 2026 10:46:19 +0000
+
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+# Author: Denys Fedoryshchenko <denys.f@collabora.com>

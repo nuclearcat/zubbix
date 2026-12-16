@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+ * Author: Denys Fedoryshchenko <denys.f@collabora.com>
+ */
+
 /* Retain the system font, theme, accent, focus outlines and contrast settings. */
 .counter {
   border-radius: 16px;

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+// Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 fn main() {
     println!("cargo:rerun-if-changed=data/resources.xml");
     println!("cargo:rerun-if-changed=data/org.zubbix.Zubbix.svg");

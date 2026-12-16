@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+// Author: Denys Fedoryshchenko <denys.f@collabora.com>
+
 //! Export a StatusNotifierItem and a small DBusMenu on the application's existing
 //! session bus connection. This works with GTK 4 without loading a GTK 3 indicator.
 use crate::model::{Feed, Preferences, Severity};

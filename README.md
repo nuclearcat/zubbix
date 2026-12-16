@@ -1,3 +1,9 @@
+<!--
+  SPDX-License-Identifier: LGPL-2.1-or-later
+  SPDX-FileCopyrightText: Copyright (C) 2026 Collabora Ltd.
+  Author: Denys Fedoryshchenko <denys.f@collabora.com>
+-->
+
 # Zubbix
 
 Zubbix is a Rust desktop client for monitoring active Zabbix trigger problems on Debian and Ubuntu. It runs in the system tray, sends desktop notifications and opens event details in your default browser. All Zabbix API requests are read-only.
@@ -83,3 +89,11 @@ Enable notifications for Zubbix in your desktop settings and choose **Send Test 
 The GTK layout is in `data/*.ui`. Rust owns application state, the monitoring worker, API validation, storage, notification actions and the tray protocol. The application uses GLib and GIO Rust bindings and a small, isolated GTK/libadwaita C ABI bridge in `src/native.rs`.
 
 Protocol references include the Zabbix [API](https://www.zabbix.com/documentation/current/en/manual/api), [problem.get](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) and [trigger.get](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) documentation, the [StatusNotifierItem specification](https://specifications.freedesktop.org/status-notifier-item/latest/) and the [GNOME notification guidelines](https://developer.gnome.org/hig/patterns/feedback/notifications.html).
+
+## License
+
+Copyright (C) 2026 Collabora Ltd.
+
+Written by Denys Fedoryshchenko <denys.f@collabora.com>.
+
+Zubbix is distributed under the [GNU Lesser General Public License, version 2.1 or later](https://spdx.org/licenses/LGPL-2.1-or-later.html). The full text of version 2.1 is in `LICENSE` in the source tree.
