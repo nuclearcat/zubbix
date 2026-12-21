@@ -548,7 +548,7 @@ impl Controller {
                     .into(),
             )
         } else if self.feed.missing_hosts {
-            Some("Some host names are unavailable. Check access to trigger.get.".into())
+            Some("Some host names are missing. Without trigger.get access, problems from disabled hosts may appear.".into())
         } else if self.integration == Integration::NoTray && !self.demo {
             tray_tip = true;
             Some("No tray icon detected. Enable AppIndicator support or reopen Zubbix from Applications. Monitoring continues when you close this window.".into())

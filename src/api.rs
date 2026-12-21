@@ -246,17 +246,21 @@ impl Session {
         }
         let mut problems = parse_problems(&result?)?;
         if !problems.is_empty() {
-            // One batch, never one request per problem. A restricted account may be
-            // allowed to read problems but lack permission for trigger.get.
+            // problem.get can still return unresolved events after a host is disabled.
+            // Ask Zabbix which triggers are monitored in the same batch as host names.
             let ids: BTreeSet<_> = problems.iter().map(|p| p.trigger.to_string()).collect();
-            if let Ok(result) = self.call(
+            match self.call(
                 &send,
                 "trigger.get",
                 json!({
-                    "triggerids":ids, "output":["triggerid"], "selectHosts":["name","host"]
+                    "triggerids":ids, "monitored":true,
+                    "output":["triggerid"], "selectHosts":["name","host"]
                 }),
             ) {
-                add_hosts(&mut problems, &result);
+                Ok(result) => retain_monitored(&mut problems, ids, &result)?,
+                // Restricted accounts can still read problems by trigger ID.
+                Err(Error::Access) => {}
+                Err(error) => return Err(error),
             }
         }
         Ok(problems)
@@ -318,18 +322,22 @@ fn parse_problems(result: &Value) -> Result<Vec<Problem>, Error> {
     Ok(problems)
 }
 
-fn add_hosts(problems: &mut [Problem], result: &Value) {
-    let Some(triggers) = result.as_array() else {
-        return;
-    };
+fn retain_monitored(
+    problems: &mut Vec<Problem>,
+    mut requested: BTreeSet<String>,
+    result: &Value,
+) -> Result<(), Error> {
     let mut names = HashMap::new();
-    for trigger in triggers {
-        let (Ok(id), Some(hosts)) = (number(&trigger["triggerid"]), trigger["hosts"].as_array())
-        else {
-            continue;
-        };
-        let values: BTreeSet<_> = hosts
-            .iter()
+    for trigger in result.as_array().ok_or(Error::Protocol)? {
+        let id = number(&trigger["triggerid"])?;
+        // A duplicate or unrelated ID makes the filtered snapshot unreliable.
+        if !requested.remove(&id.to_string()) {
+            return Err(Error::Protocol);
+        }
+        let values: BTreeSet<_> = trigger["hosts"]
+            .as_array()
+            .into_iter()
+            .flatten()
             .filter_map(|h| {
                 h["name"]
                     .as_str()
@@ -342,11 +350,14 @@ fn add_hosts(problems: &mut [Problem], result: &Value) {
         let text = values.into_iter().collect::<Vec<_>>().join(", ");
         names.insert(id, single_line(&text));
     }
-    for p in problems {
-        if let Some(hosts) = names.get(&p.trigger) {
-            p.hosts.clone_from(hosts);
-        }
-    }
+    problems.retain_mut(|p| {
+        let Some(hosts) = names.get(&p.trigger) else {
+            return false;
+        };
+        p.hosts.clone_from(hosts);
+        true
+    });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -479,6 +490,7 @@ mod tests {
                         },
                         _ => {
                             assert_eq!(body["params"]["triggerids"],json!(["43"]));
+                            assert_eq!(body["params"]["monitored"],true);
                             json!([{"triggerid":43,"hosts":[{"name":"beta"},{"name":"","host":"alpha"}]}])
                         },
                     };
@@ -489,6 +501,39 @@ mod tests {
             }
             assert_eq!(calls.get(), 5);
         }
+    }
+
+    #[test]
+    fn poll_drops_unresolved_problems_when_hosts_are_disabled() {
+        let mut client = session();
+        client.auth = Some(Auth::Bearer);
+        let mut other = row();
+        other["eventid"] = json!("2");
+        other["objectid"] = json!("44");
+        let mut poll = |triggers: Value| {
+            client.poll_with(|builder| {
+                let request = builder.build().unwrap();
+                let body: Value =
+                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                let result = match body["method"].as_str().unwrap() {
+                    "problem.get" => json!([row(), other]),
+                    "trigger.get" => {
+                        assert_eq!(body["params"]["triggerids"], json!(["43", "44"]));
+                        assert_eq!(body["params"]["monitored"], true);
+                        triggers.clone()
+                    }
+                    _ => panic!("unexpected API method"),
+                };
+                reply(json!({"jsonrpc":"2.0","id":1,"result":result}))
+            })
+        };
+
+        // problem.get keeps returning both events even as their hosts are disabled.
+        let problems = poll(json!([{"triggerid":"44","hosts":[{"name":"online"}]}])).unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].event, 2);
+        assert_eq!(problems[0].hosts, "online");
+        assert!(poll(json!([])).unwrap().is_empty());
     }
 
     #[test]
@@ -510,24 +555,61 @@ mod tests {
         assert!(!format!("{error:?} {error}").contains("test-token"));
     }
 
+    fn poll_with_trigger_reply(
+        trigger_reply: impl Fn() -> reqwest::Result<Response>,
+    ) -> Result<Vec<Problem>, Error> {
+        session().poll_with(|builder| {
+            let request = builder.build().unwrap();
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            match body["method"].as_str().unwrap() {
+                "apiinfo.version" => reply(json!({"jsonrpc":"2.0","id":1,"result":"7.0.1"})),
+                "problem.get" => reply(json!({"jsonrpc":"2.0","id":1,"result":[row()]})),
+                "trigger.get" => trigger_reply(),
+                _ => panic!("unexpected API method"),
+            }
+        })
+    }
+
     #[test]
     fn restricted_trigger_access_preserves_problem_data() {
-        let mut client = session();
-        let problems = client
-            .poll_with(|builder| {
-                let request = builder.build().unwrap();
-                let body: Value =
-                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
-                match body["method"].as_str().unwrap() {
-                    "apiinfo.version" => reply(json!({"jsonrpc":"2.0","id":1,"result":"7.0.1"})),
-                    "problem.get" => reply(json!({"jsonrpc":"2.0","id":1,"result":[row()]})),
-                    "trigger.get" => reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})),
-                    _ => panic!("unexpected API method"),
-                }
-            })
-            .unwrap();
+        let problems = poll_with_trigger_reply(|| {
+            reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}}))
+        })
+        .unwrap();
         assert_eq!(problems, parse_problems(&json!([row()])).unwrap());
         assert!(problems[0].hosts.is_empty());
+    }
+
+    #[test]
+    fn monitored_triggers_without_host_names_keep_their_problems() {
+        let problems = poll_with_trigger_reply(|| {
+            reply(json!({"jsonrpc":"2.0","id":1,"result":[{"triggerid":"43"}]}))
+        })
+        .unwrap();
+        assert_eq!(problems, parse_problems(&json!([row()])).unwrap());
+    }
+
+    #[test]
+    fn failed_or_malformed_trigger_lookups_do_not_replace_the_snapshot() {
+        for result in [
+            json!({}),
+            json!([{}]),
+            json!([{"triggerid":"99"}]),
+            json!([{"triggerid":43},{"triggerid":"43"}]),
+        ] {
+            let poll =
+                poll_with_trigger_reply(|| reply(json!({"jsonrpc":"2.0","id":1,"result":result})));
+            assert!(matches!(poll, Err(Error::Protocol)));
+        }
+        let unavailable = poll_with_trigger_reply(|| {
+            Ok(http::Response::builder()
+                .status(503)
+                .body(String::new())
+                .unwrap()
+                .into())
+        });
+        assert!(matches!(unavailable, Err(Error::Http(503))));
     }
 
     #[test]

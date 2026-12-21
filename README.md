@@ -58,7 +58,7 @@ Download the **[latest release](https://github.com/nuclearcat/zubbix/releases/la
 From the folder containing both files, verify the download and install it with APT.
 
 ```sh
-deb="zubbix_0.1.0_$(dpkg --print-architecture).deb"
+deb="zubbix_0.1.1_$(dpkg --print-architecture).deb"
 sha256sum -c "$deb.sha256" && sudo apt install "./$deb"
 ```
 
@@ -94,7 +94,7 @@ The package installs the launcher, notification actions, D-Bus service, icon and
 ## Connect to Zabbix
 
 1. Launch **Zubbix** and enter your frontend URL, such as `https://monitor.example.test/zabbix/`. Keep any reverse proxy path. An address ending in `api_jsonrpc.php` also works.
-2. In Zabbix, create an API token for an account with read access to the hosts you monitor. Allow [`problem.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) to list problems and [`trigger.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) to display host names. If the second call is unavailable, Zubbix shows trigger IDs.
+2. In Zabbix, create an API token for an account with read access to the hosts you monitor. Allow [`problem.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) to list problems and [`trigger.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) to check monitoring status and display host names. If Zabbix denies access to `trigger.get`, Zubbix shows trigger IDs and may include problems from disabled hosts.
 3. Paste the token into **API Token**. Leave **Remember Token** on to use your desktop keyring, or turn it off for a session-only connection.
 4. Select **Connect**. Zubbix verifies the connection before saving it. The first successful check fills the list silently.
 5. Open **Preferences** and choose **Send Test Notification**. Enable **Start at Login** if you want Zubbix to start hidden with a saved token.
@@ -106,7 +106,7 @@ The package installs the launcher, notification actions, D-Bus service, icon and
 
 ## Alert settings
 
-By default, Zubbix checks **every minute** and alerts you to new **Warning or higher** problems that are neither acknowledged nor suppressed. The list includes every active trigger problem the token can read. Filtering the list leaves your alert settings unchanged.
+By default, Zubbix checks **every minute** and alerts you to new **Warning or higher** problems that are neither acknowledged nor suppressed. Zubbix excludes problems involving disabled hosts, triggers or items from the list, tray and alerts. Filtering the list leaves your alert settings unchanged.
 
 | In Preferences | What you can change |
 | --- | --- |
