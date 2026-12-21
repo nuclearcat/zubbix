@@ -339,6 +339,12 @@
     </child>
   </object>
 
+  <object class="GtkStringList" id="severity_thresholds">
+    <items>
+      <item>All severities</item><item>Information</item><item>Warning</item><item>Average</item><item>High</item><item>Disaster</item>
+    </items>
+  </object>
+
   <object class="GtkBox" id="settings">
     <property name="orientation">vertical</property>
     <child><object class="AdwHeaderBar">
@@ -397,9 +403,7 @@
                     <child>
                       <object class="AdwComboRow" id="minimum">
                         <property name="title">Minimum Severity</property>
-                        <property name="model"><object class="GtkStringList"><items>
-                          <item>All severities</item><item>Information</item><item>Warning</item><item>Average</item><item>High</item><item>Disaster</item>
-                        </items></object></property>
+                        <property name="model">severity_thresholds</property>
                       </object>
                     </child>
                     <child>
@@ -442,6 +446,12 @@
                         <property name="subtitle">Display a number beside the icon on supported panels</property>
                         <property name="activatable-widget">tray_count</property>
                         <child><object class="GtkSwitch" id="tray_count"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="count_minimum">
+                        <property name="title">Count at or Above</property>
+                        <property name="model">severity_thresholds</property>
                       </object>
                     </child>
                     <child>

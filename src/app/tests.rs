@@ -31,7 +31,14 @@ fn desktop_flow() {
     let (tx, rx) = async_channel::unbounded();
     let (requests, calls) = mpsc::channel();
     let request = || calls.recv_timeout(Duration::from_millis(500)).unwrap();
-    let mut client = Controller::new(&app, false, Store::in_dir(temp.path()), tx, Some(requests));
+    let store = Store::in_dir(temp.path());
+    store
+        .save_preferences(&Preferences {
+            count_minimum: Severity::High,
+            ..Default::default()
+        })
+        .unwrap();
+    let mut client = Controller::new(&app, false, store, tx, Some(requests));
     client.request(Request::Restore, Busy::Reading);
     assert!(matches!(request(), Request::Restore));
     client.reply(Reply::Setup(None, None));
@@ -138,15 +145,40 @@ fn desktop_flow() {
 
     client.desktop(tray::Event::Preferences(Some("panel-test".into())));
     assert!(client.page == Page::Settings);
+    let count_minimum = client.ui.get("count_minimum");
+    assert_eq!(
+        count_minimum.property::<u32>("selected"),
+        Severity::High as u32
+    );
+    assert_eq!(
+        count_minimum.property::<String>("subtitle"),
+        "Counting 3 of 6"
+    );
     client.ui.get("notify").set_property("active", false);
     client.ui.get("interval").set_property("selected", 0u32);
     client.ui.get("minimum").set_property("selected", 5u32);
     client.ui.get("login").set_property("active", true);
     dispatch(&mut client, &rx);
+    assert!(count_minimum.property::<bool>("sensitive"));
+    count_minimum.set_property("selected", Severity::Warning as u32);
+    dispatch(&mut client, &rx);
     let stored = client.store.preferences().unwrap();
     assert!(!stored.notify && stored.interval == 15 && stored.minimum == Severity::Disaster);
+    assert_eq!(stored.count_minimum, Severity::Warning);
+    assert_eq!(
+        count_minimum.property::<String>("subtitle"),
+        "Counting 5 of 6"
+    );
+    client.ui.get("tray_count").set_property("active", false);
+    dispatch(&mut client, &rx);
+    assert!(!count_minimum.property::<bool>("sensitive"));
+    client.ui.get("tray_count").set_property("active", true);
+    dispatch(&mut client, &rx);
+    assert!(count_minimum.property::<bool>("sensitive"));
+    assert_eq!(client.store.preferences().unwrap(), stored);
     assert!(client.store.autostart());
     client.action(Action::Back);
+    assert_eq!(client.ui.get("count").property::<String>("label"), "6");
     app.activate_action("search", None);
     dispatch(&mut client, &rx);
     assert!(client.ui.active("search_toggle"));

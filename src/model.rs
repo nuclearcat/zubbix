@@ -97,6 +97,7 @@ pub struct Preferences {
     pub include_suppressed: bool,
     pub show_details: bool,
     pub show_count: bool,
+    pub count_minimum: Severity,
     pub snoozed_until: u64,
 }
 
@@ -110,6 +111,7 @@ impl Default for Preferences {
             include_suppressed: false,
             show_details: true,
             show_count: true,
+            count_minimum: Severity::Unclassified,
             snoozed_until: 0,
         }
     }
@@ -172,6 +174,11 @@ impl Feed {
     pub fn failed(&mut self, error: String) {
         self.failures = self.failures.saturating_add(1);
         self.error = Some(error);
+    }
+
+    pub fn count_at_least(&self, minimum: Severity) -> usize {
+        // accept() sorts by descending severity, so qualifying problems come first.
+        self.problems.partition_point(|p| p.severity >= minimum)
     }
 
     pub fn find(&self, event: u64) -> Option<&Problem> {
@@ -264,6 +271,14 @@ mod tests {
             acknowledged: false,
             suppressed: false,
         }
+    }
+
+    #[test]
+    fn existing_preferences_count_all_severities_by_default() {
+        let prefs: Preferences =
+            serde_json::from_str(r#"{"minimum":"high","show_count":true}"#).unwrap();
+        assert_eq!(prefs.minimum, Severity::High);
+        assert_eq!(prefs.count_minimum, Severity::Unclassified);
     }
 
     #[test]

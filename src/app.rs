@@ -184,9 +184,12 @@ impl Controller {
                 .position(|t| *t == self.prefs.interval)
                 .unwrap_or(2) as u32,
         );
-        self.ui
-            .get("minimum")
-            .set_property("selected", self.prefs.minimum as u32);
+        for (name, severity) in [
+            ("minimum", self.prefs.minimum),
+            ("count_minimum", self.prefs.count_minimum),
+        ] {
+            self.ui.get(name).set_property("selected", severity as u32);
+        }
         for (name, value) in [
             ("notify", self.prefs.notify),
             ("ack", self.prefs.include_acknowledged),
@@ -564,6 +567,19 @@ impl Controller {
         for name in ["minimum", "ack_row", "suppressed_row"] {
             self.ui.enable(name, self.prefs.notify);
         }
+        self.ui.enable("count_minimum", self.prefs.show_count);
+        let count_preview = if self.prefs.show_count && !offline && self.feed.updated.is_some() {
+            format!(
+                "Counting {} of {}",
+                self.feed.count_at_least(self.prefs.count_minimum),
+                self.feed.problems.len()
+            )
+        } else {
+            String::new()
+        };
+        self.ui
+            .get("count_minimum")
+            .set_property("subtitle", count_preview);
         self.ui.enable("login_row", self.remembered && !self.demo);
         let hint = if self.demo {
             "Settings in this demo are temporary."
@@ -795,6 +811,9 @@ impl Controller {
                 let Some(&minimum) = Severity::ALL.get(selected("minimum")) else {
                     return;
                 };
+                let Some(&count_minimum) = Severity::ALL.get(selected("count_minimum")) else {
+                    return;
+                };
                 let notify = self.ui.active("notify");
                 self.save_preferences(crate::model::Preferences {
                     interval,
@@ -804,6 +823,7 @@ impl Controller {
                     include_suppressed: self.ui.active("suppressed"),
                     show_details: self.ui.active("details"),
                     show_count: self.ui.active("tray_count"),
+                    count_minimum,
                     snoozed_until: if notify { self.prefs.snoozed_until } else { 0 },
                 });
             }

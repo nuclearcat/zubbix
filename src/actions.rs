@@ -165,6 +165,7 @@ pub fn bind(app: &Application, ui: &Builder, tx: &Sender<Message>) {
         ("suppressed", "notify::active", Save),
         ("details", "notify::active", Save),
         ("tray_count", "notify::active", Save),
+        ("count_minimum", "notify::selected", Save),
         ("login", "notify::active", Login),
     ] {
         let tx = tx.clone();

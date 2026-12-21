@@ -44,7 +44,7 @@ pub struct Summary {
     pub highest: Option<Severity>,
     pub paused: bool,
     pub notifications: bool,
-    show_count: bool,
+    label_count: usize,
     previews: Vec<(u64, String)>,
 }
 
@@ -85,18 +85,20 @@ impl Summary {
             highest: feed.problems.first().map(|p| p.severity),
             paused,
             notifications: prefs.notify,
-            show_count: prefs.show_count,
+            label_count: if prefs.show_count && !offline {
+                feed.count_at_least(prefs.count_minimum)
+            } else {
+                0
+            },
             previews,
         }
     }
 
     fn label(&self) -> String {
-        if !self.show_count || self.offline || self.count == 0 {
-            String::new()
-        } else if self.count > 99 {
-            "99+".into()
-        } else {
-            self.count.to_string()
+        match self.label_count {
+            0 => String::new(),
+            1..=99 => self.label_count.to_string(),
+            _ => "99+".into(),
         }
     }
 
@@ -629,13 +631,13 @@ mod tests {
                     });
                     let (tx, rx) = async_channel::bounded(8);
                     let tray = Tray::export(bus.clone(), tx).unwrap();
-                    tray.update(Summary {
-                        connected: true,
-                        count: 7,
-                        highest: Some(Severity::High),
-                        notifications: true,
+                    let prefs = Preferences {
+                        count_minimum: Severity::Warning,
                         ..Default::default()
-                    });
+                    };
+                    let mut feed = Feed::default();
+                    feed.accept(crate::demo::snapshot(), &prefs, 123);
+                    tray.update(Summary::new(&feed, &prefs, true, false, false));
                     let call = |path: &str, interface: &str, method: &str, params: Variant| {
                         panel.call_future(
                             None,
@@ -658,7 +660,8 @@ mod tests {
                     .unwrap();
                     let props = values.child_get::<Props>(0);
                     assert_eq!(props["Menu"].str(), Some(MENU_PATH));
-                    assert!(props["Title"].str().unwrap().contains("7 problems"));
+                    assert_eq!(props["XAyatanaLabel"].str(), Some("5"));
+                    assert!(props["Title"].str().unwrap().contains("6 problems"));
                     assert_eq!(props["IconPixmap"].n_children(), 3);
                     call(
                         ITEM_PATH,
@@ -732,6 +735,79 @@ mod tests {
         state.provide_activation(":1.55", "expired");
         state.activation.as_mut().unwrap().received -= Duration::from_secs(10);
         assert!(state.take_activation(":1.55").is_none());
+    }
+
+    #[test]
+    fn tray_count_includes_the_selected_severity_and_higher() {
+        let mut feed = Feed::default();
+        let mut prefs = Preferences {
+            notify: false,
+            ..Default::default()
+        };
+        let mut problems = crate::demo::snapshot();
+        let mut unclassified = crate::demo::next(4610);
+        unclassified.severity = Severity::Unclassified;
+        problems.push(unclassified);
+        feed.accept(problems, &prefs, 123);
+
+        let all = Summary::new(&feed, &prefs, true, false, false);
+        for (severity, expected) in Severity::ALL
+            .into_iter()
+            .zip(["7", "6", "5", "4", "3", "1"])
+        {
+            prefs.count_minimum = severity;
+            let summary = Summary::new(&feed, &prefs, true, false, false);
+            assert_eq!(summary.label(), expected, "{severity:?}");
+            assert_eq!(summary.caption(), all.caption());
+            assert_eq!(summary.previews, all.previews);
+        }
+    }
+
+    #[test]
+    fn below_threshold_problems_still_affect_the_icon_list_and_alerts() {
+        let mut feed = Feed::default();
+        let prefs = Preferences {
+            minimum: Severity::Information,
+            count_minimum: Severity::Warning,
+            ..Default::default()
+        };
+        feed.accept(vec![], &prefs, 123);
+        let mut info = crate::demo::next(4610);
+        info.severity = Severity::Information;
+        assert_eq!(feed.accept(vec![info], &prefs, 124), [4610]);
+        let summary = Summary::new(&feed, &prefs, true, false, false);
+        assert!(summary.label().is_empty());
+        assert_eq!(summary.highest, Some(Severity::Information));
+        assert_eq!(
+            summary.caption(),
+            "1 problem · Highest severity Information"
+        );
+        assert_eq!(summary.previews[0].0, 4610);
+        assert!(feed.find(4610).is_some());
+    }
+
+    #[test]
+    fn tray_label_caps_the_filtered_count_and_hides_it_when_offline() {
+        let mut feed = Feed::default();
+        let mut prefs = Preferences::default();
+        let mut problems: Vec<_> = (1..=100).map(crate::demo::next).collect();
+        problems[0].severity = Severity::Information;
+        feed.accept(problems, &prefs, 123);
+        assert_eq!(
+            Summary::new(&feed, &prefs, true, false, false).label(),
+            "99+"
+        );
+        prefs.count_minimum = Severity::Warning;
+        assert_eq!(
+            Summary::new(&feed, &prefs, true, false, false).label(),
+            "99"
+        );
+        feed.failed("Offline".into());
+        assert!(
+            Summary::new(&feed, &prefs, true, false, false)
+                .label()
+                .is_empty()
+        );
     }
 
     #[test]

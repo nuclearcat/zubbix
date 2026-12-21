@@ -43,7 +43,9 @@ Zubbix is a native client for **Debian and Ubuntu** built with Rust, GTK 4 and l
   <img align="right" width="380" src="docs/screenshots/tray-light.png" alt="Tray menu with three problem previews, refresh, a one-hour pause and preferences.">
 </picture>
 
-The **tray icon** reflects the highest active severity. Supported panels show a problem count beside it. Pause bars mean alerts are muted. An exclamation mark means the last check failed.
+The **tray icon** reflects the highest active severity. Supported panels show a problem count beside it. To exclude Information and Not classified from that number, open **Preferences → Background** and set **Count at or Above** to **Warning**. The tray menu and problem list still show the full total. Notification settings stay unchanged.
+
+Pause bars mean alerts are muted. An exclamation mark means the last check failed.
 
 The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** for the full list. Search by host, problem, severity or event ID, then filter by state or sort by age. Select a row or a tray preview to open the event in your browser.
 
@@ -58,7 +60,7 @@ Download the **[latest release](https://github.com/nuclearcat/zubbix/releases/la
 From the folder containing both files, verify the download and install it with APT.
 
 ```sh
-deb="zubbix_0.1.1_$(dpkg --print-architecture).deb"
+deb="zubbix_0.1.2_$(dpkg --print-architecture).deb"
 sha256sum -c "$deb.sha256" && sudo apt install "./$deb"
 ```
 
@@ -101,7 +103,7 @@ The package installs the launcher, notification actions, D-Bus service, icon and
 
 <p align="center">
   <img src="docs/screenshots/setup.png" width="385" alt="Connection form with a fictional server URL, an empty API token field and instructions for creating a token.">
-  <img src="docs/screenshots/preferences.png" width="385" alt="Dark theme preferences showing a one-minute check interval, Warning threshold, privacy controls and background settings.">
+  <img src="docs/screenshots/preferences.png" width="385" alt="Preferences showing separate notification and tray thresholds. Five of six problems count at Warning or above.">
 </p>
 
 ## Alert settings
@@ -115,6 +117,7 @@ By default, Zubbix checks **every minute** and alerts you to new **Warning or hi
 | Include Acknowledged / Suppressed | Include either group in new alerts independently. |
 | Show Problem Details | Turn off host and problem names in notifications and remove tray previews. |
 | Show Problem Count | Show a count beside the tray icon on supported panels. |
+| Count at or Above | Choose the lowest severity to include in the tray count. The default is **All severities**. A live preview shows how many match. |
 
 Select a desktop notification to reveal the problem, or use **Open in Zabbix** to go straight to the event. When several problems arrive together, Zubbix groups them and shows the highest severity first. While the window has focus, you get a single in-app alert with a **View** button.
 

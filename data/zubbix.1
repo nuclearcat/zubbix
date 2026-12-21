@@ -15,6 +15,11 @@ browser for investigation and actions. It never acknowledges or changes events.
 The first successful check populates the list silently.
 By default, Zubbix checks once a minute and notifies for new unacknowledged,
 unsuppressed problems of severity Warning or higher.
+The tray count includes all severities by default.
+In Preferences under Background, set Count at or Above to Warning
+to exclude Information and Not classified from the number beside the icon.
+This leaves the problem list and notifications unchanged.
+.PP
 Closing the window keeps the monitor running on the session bus.
 Launch Zubbix again to show it. Press Ctrl+Q to quit.
 .SH OPTIONS
