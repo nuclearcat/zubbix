@@ -26,7 +26,7 @@ PACKAGE = tomllib.loads(Path("Cargo.toml").read_text())["package"]
 VERSION = PACKAGE["version"]
 SCREENSHOTS = [Path("docs/screenshots") / name for name in (
     "overview-light.png", "overview-dark.png", "compact-light.png", "compact-dark.png",
-    "tray-light.png", "tray-dark.png", "setup.png", "preferences.png", "REUSE.toml",
+    "tray-light.png", "tray-dark.png", "setup.png", "preferences.png", "problem-filter.png", "REUSE.toml",
 )]
 
 

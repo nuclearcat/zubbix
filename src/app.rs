@@ -19,12 +19,15 @@ use gio::{Application, prelude::*};
 use glib::MainContext;
 use std::sync::mpsc;
 
+mod editor;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Loading,
     Setup,
     Home,
     Settings,
+    RuleEditor,
     Shortcuts,
 }
 
@@ -50,6 +53,8 @@ struct Controller {
     app: Application,
     ui: Builder,
     page: Page,
+    rule_return: Page,
+    groups_pending: bool,
     busy: Busy,
     list: List,
     events: Sender<Message>,
@@ -144,6 +149,8 @@ impl Controller {
             app: app.clone(),
             ui,
             page: Page::Loading,
+            rule_return: Page::Settings,
+            groups_pending: false,
             busy: Busy::Idle,
             list: List::default(),
             events: tx.clone(),
@@ -196,10 +203,12 @@ impl Controller {
             ("suppressed", self.prefs.include_suppressed),
             ("details", self.prefs.show_details),
             ("tray_count", self.prefs.show_count),
+            ("count_ack", self.prefs.count_acknowledged),
             ("login", !self.demo && self.store.autostart()),
         ] {
             self.ui.get(name).set_property("active", value);
         }
+        self.rule_summary();
     }
 
     fn page(&mut self, page: Page) {
@@ -213,6 +222,7 @@ impl Controller {
             Page::Home => "home",
             Page::Setup => "setup",
             Page::Settings => "settings",
+            Page::RuleEditor => "rule_editor",
             Page::Shortcuts => "shortcuts",
         };
         self.ui
@@ -228,7 +238,8 @@ impl Controller {
 
     fn render(&mut self) {
         if self.page == Page::Home && self.ui.get("window").property::<bool>("visible") {
-            self.list.render(&self.ui, &self.feed);
+            self.list
+                .render(&self.ui, &self.feed, &self.prefs.problem_filter);
         }
     }
 
@@ -271,7 +282,9 @@ impl Controller {
 
     fn reply(&mut self, reply: Reply) {
         let previous = self.busy;
-        self.busy = Busy::Idle;
+        if !matches!(reply, Reply::HostGroups(_)) {
+            self.busy = Busy::Idle;
+        }
         match reply {
             Reply::Setup(profile, error) => {
                 self.pending = None;
@@ -282,7 +295,8 @@ impl Controller {
                 if previous == Busy::Forgetting {
                     self.warning = None;
                     self.disable_autostart();
-                    self.list.render(&self.ui, &self.feed);
+                    self.list
+                        .render(&self.ui, &self.feed, &self.prefs.problem_filter);
                     view::reset_filters(&self.ui);
                 }
                 self.setup(profile.as_ref(), error);
@@ -299,6 +313,7 @@ impl Controller {
                 self.feed = Feed::default();
                 self.list.reset_page();
                 view::reset_filters(&self.ui);
+                self.ui.get("state_filter").set_property("selected", 1u32);
                 self.page(Page::Home);
                 self.snapshot(snapshot);
                 if let Some(action) = self.pending.take() {
@@ -310,6 +325,14 @@ impl Controller {
                 self.show();
             }
             Reply::Updated(snapshot) => self.snapshot(snapshot),
+            Reply::HostGroups(result) => {
+                // Suggestions never complete or reschedule a monitoring request.
+                self.groups_pending = false;
+                if self.page == Page::RuleEditor {
+                    self.populate_groups(result.ok());
+                }
+                return;
+            }
             Reply::ForgetFailed(message) => {
                 self.ui.toast(message);
                 self.confirm(false);
@@ -335,6 +358,9 @@ impl Controller {
             self.ui.alert(&preview, id);
         }
         self.status();
+        if self.page == Page::RuleEditor {
+            self.preview_rule();
+        }
         self.render();
     }
 
@@ -545,6 +571,16 @@ impl Controller {
             Some(format!("{error}{stale} Retrying automatically."))
         } else if let Some(warning) = self.warning {
             Some(warning.to_string())
+        } else if self.prefs.problem_filter.error().is_some() {
+            Some("The saved problem filter is invalid. Edit or clear it in Preferences to restore filtered results.".into())
+        } else if self.prefs.problem_filter.active()
+            && self
+                .feed
+                .problems
+                .iter()
+                .any(|p| p.groups.is_empty() && self.prefs.problem_filter.evaluate(p).is_none())
+        {
+            Some("Some host groups are unavailable. Filtered results skip unknown matches. Check trigger.get access to read groups and exclude disabled hosts.".into())
         } else if self.integration == Integration::NoBus && !self.demo {
             Some(
                 "Desktop integration is unavailable. Keep the window open to monitor problems."
@@ -568,10 +604,11 @@ impl Controller {
             self.ui.enable(name, self.prefs.notify);
         }
         self.ui.enable("count_minimum", self.prefs.show_count);
+        self.ui.enable("count_ack_row", self.prefs.show_count);
         let count_preview = if self.prefs.show_count && !offline && self.feed.updated.is_some() {
             format!(
                 "Counting {} of {}",
-                self.feed.count_at_least(self.prefs.count_minimum),
+                self.feed.tray_count(&self.prefs),
                 self.feed.problems.len()
             )
         } else {
@@ -612,6 +649,8 @@ impl Controller {
         let reschedule = self.prefs.interval != prefs.interval;
         if !prefs.audible(now()) || self.prefs.show_details != prefs.show_details {
             self.alerts.clear(&self.app);
+        } else {
+            self.alerts.reconcile(&self.app, &self.feed, &prefs);
         }
         self.prefs = prefs;
         if !self.demo && self.store.save_preferences(&self.prefs).is_err() {
@@ -716,6 +755,7 @@ impl Controller {
                 self.app.quit();
             }
             Back => match self.page {
+                Page::RuleEditor => self.page(self.rule_return),
                 Page::Setup if self.server.is_some() && self.busy != Busy::Testing => {
                     self.page(Page::Settings)
                 }
@@ -771,7 +811,8 @@ impl Controller {
             Review(id) if self.server.is_some() && self.busy != Busy::Testing => {
                 self.page(Page::Home);
                 self.show();
-                self.list.review(&self.ui, &self.feed, id);
+                self.list
+                    .review(&self.ui, &self.feed, &self.prefs.problem_filter, id);
             }
             LaunchError => {
                 self.show();
@@ -803,6 +844,15 @@ impl Controller {
                 prefs.snoozed_until = if minutes > 0 { now() + minutes * 60 } else { 0 };
                 self.save_preferences(prefs);
             }
+            EditRule if matches!(self.page, Page::Settings | Page::Home) => self.edit_rule(),
+            ApplyRule if self.page == Page::RuleEditor => self.apply_rule(),
+            PreviewRule if self.page == Page::RuleEditor => self.preview_rule(),
+            InsertGroup(include) if self.page == Page::RuleEditor => self.insert_group(include),
+            InsertToken(token) if self.page == Page::RuleEditor => self.insert_token(token),
+            ClearRule if self.page == Page::RuleEditor => {
+                self.ui.get("rule_text").set_property("text", "");
+                native::focus(&self.ui.get("rule_view"));
+            }
             Save => {
                 let selected = |name| self.ui.get(name).property::<u32>("selected") as usize;
                 let Some(&interval) = INTERVALS.get(selected("interval")) else {
@@ -824,7 +874,9 @@ impl Controller {
                     show_details: self.ui.active("details"),
                     show_count: self.ui.active("tray_count"),
                     count_minimum,
+                    count_acknowledged: self.ui.active("count_ack"),
                     snoozed_until: if notify { self.prefs.snoozed_until } else { 0 },
+                    ..self.prefs.clone()
                 });
             }
             Login if !self.demo => {

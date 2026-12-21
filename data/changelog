@@ -1,3 +1,14 @@
+zubbix (0.1.3) stable; urgency=medium
+
+  * Filter new alerts and the tray count by host group, state and severity.
+    Add a searchable group picker, validation and a live preview.
+  * Start the problem list on Unacknowledged and skip acknowledged problems
+    in the tray count by default. Keep independent controls for each.
+  * Let the list use the saved filter and match a severity exactly, at or
+    above it, or strictly above it.
+
+ -- Denys Fedoryshchenko <denys.f@collabora.com>  Mon, 21 Dec 2026 12:31:00 +0000
+
 zubbix (0.1.2) stable; urgency=medium
 
   * Add a minimum severity for the problem count beside the tray icon.

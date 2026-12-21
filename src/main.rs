@@ -9,6 +9,7 @@ mod demo;
 mod model;
 mod native;
 mod notifications;
+mod rule;
 mod storage;
 mod tray;
 mod view;

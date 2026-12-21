@@ -86,7 +86,7 @@ impl Summary {
             paused,
             notifications: prefs.notify,
             label_count: if prefs.show_count && !offline {
-                feed.count_at_least(prefs.count_minimum)
+                feed.tray_count(prefs)
             } else {
                 0
             },
@@ -660,7 +660,7 @@ mod tests {
                     .unwrap();
                     let props = values.child_get::<Props>(0);
                     assert_eq!(props["Menu"].str(), Some(MENU_PATH));
-                    assert_eq!(props["XAyatanaLabel"].str(), Some("5"));
+                    assert_eq!(props["XAyatanaLabel"].str(), Some("4"));
                     assert!(props["Title"].str().unwrap().contains("6 problems"));
                     assert_eq!(props["IconPixmap"].n_children(), 3);
                     call(
@@ -742,6 +742,7 @@ mod tests {
         let mut feed = Feed::default();
         let mut prefs = Preferences {
             notify: false,
+            count_acknowledged: true,
             ..Default::default()
         };
         let mut problems = crate::demo::snapshot();
@@ -761,6 +762,31 @@ mod tests {
             assert_eq!(summary.caption(), all.caption());
             assert_eq!(summary.previews, all.previews);
         }
+    }
+
+    #[test]
+    fn count_combines_host_groups_acknowledgment_and_threshold_independently() {
+        let mut feed = Feed::default();
+        let mut prefs = Preferences {
+            problem_filter: "[!][Web servers] AND ([Production] OR [Lab])"
+                .to_string()
+                .into(),
+            ..Default::default()
+        };
+        feed.accept(crate::demo::snapshot(), &prefs, 123);
+        let summary = |prefs: &Preferences| Summary::new(&feed, prefs, true, false, false);
+        let filtered = summary(&prefs);
+        assert_eq!(filtered.label(), "3");
+        assert_eq!(filtered.count, 6);
+        prefs.count_minimum = Severity::High;
+        assert_eq!(summary(&prefs).label(), "1");
+        prefs.count_acknowledged = true;
+        assert_eq!(summary(&prefs).label(), "2");
+        prefs.filter_count = false;
+        assert_eq!(summary(&prefs).label(), "3");
+        prefs.show_count = false;
+        assert!(summary(&prefs).label().is_empty());
+        assert_eq!(summary(&prefs).previews, filtered.previews);
     }
 
     #[test]
@@ -816,7 +842,7 @@ mod tests {
         let mut preferences = Preferences::default();
         feed.accept(crate::demo::snapshot(), &preferences, 123);
         let public = Summary::new(&feed, &preferences, true, false, false);
-        assert_eq!(public.label(), "6");
+        assert_eq!(public.label(), "5");
         assert_eq!(public.previews.len(), 3);
         assert!(public.previews[0].1.contains("db-primary-01"));
         let mut before = State::new(public.clone(), 1);

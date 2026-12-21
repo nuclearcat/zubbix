@@ -5,13 +5,14 @@
 //! Rendering and filtering are local. No network request is needed to browse,
 //! sort or search a snapshot.
 use crate::{
-    model::{Feed, Filter, Problem, Severity, Sort, Status, now},
+    model::{Comparison, Feed, Filter, Problem, Severity, Sort, Status, now},
     native::{self, Builder},
+    rule::Rule,
 };
 use glib::{Object, prelude::*};
 
 const PAGE_SIZE: usize = 75;
-const COMPACT_WIDTH: i32 = 490;
+const COMPACT_WIDTH: i32 = 530;
 
 pub fn local_time(epoch: u64, format: &str) -> String {
     glib::DateTime::from_unix_local(epoch as i64)
@@ -50,10 +51,24 @@ impl Row {
         row.label("host", &host);
         let widget = row.get("row");
         let when = local_time(problem.started, "%d %b %Y, %H:%M:%S");
-        let tooltip = format!(
+        let mut tooltip = format!(
             "{}\n{host}\nStarted {when}  ·  Event {}",
             problem.name, problem.event
         );
+        if !problem.groups.is_empty() {
+            let names = problem
+                .groups
+                .iter()
+                .take(12)
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            let groups = names.join(", ");
+            tooltip.push_str("\nHost groups  ·  ");
+            tooltip.extend(groups.chars().take(300));
+            if names.len() < problem.groups.len() || groups.chars().count() > 300 {
+                tooltip.push('…');
+            }
+        }
         widget.set_property("tooltip-text", tooltip);
         widget.set_property("action-target", problem.event.to_variant());
         widget.set_property("action-name", "app.event");
@@ -83,7 +98,7 @@ impl Default for List {
     }
 }
 
-fn filter(ui: &Builder, sort: Sort) -> Filter {
+fn filter<'a>(ui: &Builder, sort: Sort, rule: &'a Rule) -> Filter<'a> {
     let index = ui.get("level_filter").property::<u32>("selected");
     let severity = if (1..=6).contains(&index) {
         Some(Severity::ALL[6 - index as usize])
@@ -96,20 +111,28 @@ fn filter(ui: &Builder, sort: Sort) -> Filter {
         3 => Status::Suppressed,
         _ => Status::Any,
     };
+    let comparison = match ui.get("level_match").property::<u32>("selected") {
+        1 => Comparison::AtLeast,
+        2 => Comparison::Above,
+        _ => Comparison::Exactly,
+    };
     Filter {
         query: ui.text("search"),
         severity,
+        comparison,
         status,
         sort,
+        rule: (rule.active() && ui.active("use_rule")).then_some(rule),
     }
 }
 
 pub fn reset_filters(ui: &Builder) {
-    for name in ["level_filter", "state_filter"] {
+    for name in ["level_filter", "level_match", "state_filter"] {
         ui.get(name).set_property("selected", 0u32);
     }
     ui.get("search").set_property("text", "");
     ui.get("search_toggle").set_property("active", false);
+    ui.get("use_rule").set_property("active", false);
 }
 
 impl List {
@@ -134,17 +157,17 @@ impl List {
         }
     }
 
-    pub fn review(&mut self, ui: &Builder, feed: &Feed, id: u64) {
+    pub fn review(&mut self, ui: &Builder, feed: &Feed, rule: &Rule, id: u64) {
         reset_filters(ui);
         self.reset_page();
-        let matches = filter(ui, self.sort).apply(feed);
+        let matches = filter(ui, self.sort, rule).apply(feed);
         if matches.iter().take(PAGE_SIZE).all(|p| p.event != id) && feed.find(id).is_some() {
             // A newly reported warning can be buried under thousands of old
             // high-severity problems. Avoid constructing widgets for all of them.
             ui.get("search_toggle").set_property("active", true);
             ui.get("search").set_property("text", format!("#{id}"));
         }
-        self.render(ui, feed);
+        self.render(ui, feed, rule);
         if let Some(row) = self.rows.iter().find(|r| r.data.event == id) {
             native::focus(&row.widget);
             native::style(&row.widget, "reviewing", true);
@@ -159,11 +182,11 @@ impl List {
         }
     }
 
-    pub fn render(&mut self, ui: &Builder, feed: &Feed) {
-        let filter = filter(ui, self.sort);
+    pub fn render(&mut self, ui: &Builder, feed: &Feed, rule: &Rule) {
+        let filter = filter(ui, self.sort, rule);
         let matches = filter.apply(feed);
         let count = matches.len();
-        let filtered = filter.active();
+        let filtered = filter.active() && !feed.problems.is_empty();
         let available = feed.updated.is_some();
         let shown = &matches[..self.limit.min(count)];
         let counter = if filtered {
@@ -173,9 +196,11 @@ impl List {
         };
         ui.label("count", &counter);
         ui.show("count", available);
+        ui.show("filters", available && !feed.problems.is_empty());
+        ui.show("level_match", filter.severity.is_some());
         ui.show(
-            "filters",
-            available && (!feed.problems.is_empty() || filtered),
+            "rule_bar",
+            rule.active() && available && !feed.problems.is_empty(),
         );
         ui.show("list", count > 0);
         ui.show("more", count > self.limit);
@@ -193,6 +218,15 @@ impl List {
                         "network-offline-symbolic",
                         "Unable to check problems",
                         "Check your connection or server settings.",
+                    )
+                } else if filtered
+                    && filter.status == Status::Unacknowledged
+                    && feed.problems.iter().all(|p| p.acknowledged)
+                {
+                    (
+                        "system-search-symbolic",
+                        "All active problems are acknowledged",
+                        "Choose All states to include acknowledged problems.",
                     )
                 } else if filtered {
                     (
@@ -221,8 +255,15 @@ impl List {
             let page = ui.get("problem_page");
             page.set_property("margin-start", margin);
             page.set_property("margin-end", margin);
-            ui.get("filters")
-                .set_property("spacing", if self.compact { 4 } else { 8 });
+            let filters = ui.get("filters");
+            let orientation =
+                glib::EnumClass::with_type(filters.property_type("orientation").unwrap()).unwrap();
+            let nick = if self.compact {
+                "vertical"
+            } else {
+                "horizontal"
+            };
+            filters.set_property("orientation", orientation.to_value_by_nick(nick).unwrap());
         }
         let keep = self
             .rows

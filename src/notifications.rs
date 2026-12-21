@@ -88,6 +88,25 @@ impl Alerts {
         }
     }
 
+    /// Withdraw a burst if one of its problems recovered, was acknowledged
+    /// or stopped matching the current notification settings.
+    pub fn reconcile(&mut self, app: &Application, feed: &Feed, prefs: &Preferences) {
+        if self.displayed.is_empty() {
+            return;
+        }
+        let mut pending: HashSet<_> = self.displayed.iter().copied().collect();
+        for problem in &feed.problems {
+            if pending.contains(&problem.event) && prefs.allows(problem) {
+                pending.remove(&problem.event);
+                if pending.is_empty() {
+                    return;
+                }
+            }
+        }
+        app.withdraw_notification(ALERT);
+        self.displayed.clear();
+    }
+
     pub fn update(
         &mut self,
         app: &Application,
@@ -111,12 +130,8 @@ impl Alerts {
             app.send_notification(Some(OFFLINE), &note);
             self.offline = true;
         }
-        if !self.displayed.is_empty() && feed.failures == 0 {
-            let current: HashSet<_> = feed.problems.iter().map(|problem| problem.event).collect();
-            if self.displayed.iter().any(|id| !current.contains(id)) {
-                app.withdraw_notification(ALERT);
-                self.displayed.clear();
-            }
+        if feed.failures == 0 {
+            self.reconcile(app, feed, prefs);
         }
         let first = feed.find(*events.first()?)?;
         let message = describe(first, events.len(), prefs.show_details);

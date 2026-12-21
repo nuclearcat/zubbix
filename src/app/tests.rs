@@ -100,7 +100,9 @@ fn desktop_flow() {
     dispatch(&mut client, &rx);
     assert!(client.page == Page::Home);
     assert!(client.ui.text("token").is_empty());
-    assert_eq!(client.ui.get("count").property::<String>("label"), "6");
+    assert_eq!(client.ui.get("state_filter").property::<u32>("selected"), 1);
+    assert_eq!(client.ui.get("count").property::<String>("label"), "5 / 6");
+    assert!(!client.ui.get("rule_bar").property::<bool>("visible"));
     assert!(client.timer.is_some());
 
     client.desktop(tray::Event::Available(false));
@@ -126,9 +128,32 @@ fn desktop_flow() {
     client.desktop(tray::Event::Available(true));
     assert!(client.integration == Integration::Ready);
 
+    let mut acknowledged = demo::snapshot();
+    for p in &mut acknowledged {
+        p.acknowledged = true;
+    }
+    client.reply(Reply::Updated(Ok(acknowledged)));
+    assert_eq!(client.ui.get("count").property::<String>("label"), "0 / 6");
+    assert_eq!(
+        client.ui.get("empty").property::<String>("title"),
+        "All active problems are acknowledged"
+    );
+    assert!(client.ui.get("reset_filters").property::<bool>("visible"));
+    client.reply(Reply::Updated(Ok(demo::snapshot())));
+    assert_eq!(client.ui.get("count").property::<String>("label"), "5 / 6");
+
     client.ui.get("level_filter").set_property("selected", 2u32);
     dispatch(&mut client, &rx);
+    assert_eq!(client.ui.get("count").property::<String>("label"), "1 / 6");
+    let level_match = client.ui.get("level_match");
+    assert!(level_match.property::<bool>("visible"));
+    level_match.set_property("selected", 1u32);
+    dispatch(&mut client, &rx);
     assert_eq!(client.ui.get("count").property::<String>("label"), "2 / 6");
+    level_match.set_property("selected", 2u32);
+    dispatch(&mut client, &rx);
+    assert_eq!(client.ui.get("count").property::<String>("label"), "1 / 6");
+    level_match.set_property("selected", 0u32);
     client.ui.get("state_filter").set_property("selected", 2u32);
     dispatch(&mut client, &rx);
     assert_eq!(client.ui.get("count").property::<String>("label"), "1 / 6");
@@ -152,7 +177,7 @@ fn desktop_flow() {
     );
     assert_eq!(
         count_minimum.property::<String>("subtitle"),
-        "Counting 3 of 6"
+        "Counting 2 of 6"
     );
     client.ui.get("notify").set_property("active", false);
     client.ui.get("interval").set_property("selected", 0u32);
@@ -167,17 +192,26 @@ fn desktop_flow() {
     assert_eq!(stored.count_minimum, Severity::Warning);
     assert_eq!(
         count_minimum.property::<String>("subtitle"),
+        "Counting 4 of 6"
+    );
+    client.ui.get("count_ack").set_property("active", true);
+    dispatch(&mut client, &rx);
+    assert_eq!(
+        count_minimum.property::<String>("subtitle"),
         "Counting 5 of 6"
     );
+    assert!(client.store.preferences().unwrap().count_acknowledged);
+    client.ui.get("count_ack").set_property("active", false);
     client.ui.get("tray_count").set_property("active", false);
     dispatch(&mut client, &rx);
     assert!(!count_minimum.property::<bool>("sensitive"));
+    assert!(!client.ui.get("count_ack_row").property::<bool>("sensitive"));
     client.ui.get("tray_count").set_property("active", true);
     dispatch(&mut client, &rx);
     assert!(count_minimum.property::<bool>("sensitive"));
     assert_eq!(client.store.preferences().unwrap(), stored);
     assert!(client.store.autostart());
-    client.action(Action::Back);
+    filter_editor(&mut client, &rx, request);
     assert_eq!(client.ui.get("count").property::<String>("label"), "6");
     app.activate_action("search", None);
     dispatch(&mut client, &rx);
@@ -234,4 +268,134 @@ fn desktop_flow() {
     assert!(!client.store.autostart());
     assert!(client.timer.is_none());
     client.ui.show("window", false);
+}
+
+fn filter_editor(client: &mut Controller, rx: &Receiver<Message>, request: impl Fn() -> Request) {
+    let initial = client.prefs.clone();
+    let expression = client.ui.get("rule_text");
+    let apply = client.ui.get("apply_rule");
+    let preview = client.ui.get("rule_preview");
+    let picker = client.ui.get("group_choice");
+    let count = client.ui.get("count");
+    client
+        .ui
+        .get("rule_row")
+        .emit_by_name::<()>("activated", &[]);
+    dispatch(client, rx);
+    assert!(client.page == Page::RuleEditor);
+    assert!(matches!(request(), Request::HostGroups));
+    assert!(client.ui.active("filter_alerts") && client.ui.active("filter_count"));
+    assert!(client.timer.is_some());
+    client.action(Action::Refresh);
+    assert!(matches!(request(), Request::Refresh));
+    client.reply(Reply::HostGroups(Ok(vec!["Other".into()])));
+    assert!(client.busy == Busy::Refreshing);
+    client.reply(Reply::Updated(Ok(demo::snapshot())));
+    assert!(client.timer.is_some());
+    expression.set_property("text", "[Lab] AND");
+    dispatch(client, rx);
+    assert!(!apply.property::<bool>("sensitive"));
+    assert!(preview.property::<String>("label").contains("Expected"));
+    client.action(Action::ApplyRule);
+    assert!(client.page == Page::RuleEditor);
+    client.action(Action::Back);
+    assert!(client.page == Page::Settings);
+    assert_eq!(client.prefs, initial);
+
+    client.action(Action::EditRule);
+    assert_eq!(client.ui.text("rule_text"), "");
+    assert!(matches!(request(), Request::HostGroups));
+    client.reply(Reply::HostGroups(Err(api::Error::Access)));
+    assert!(client.ui.get("group_hint").property::<bool>("visible"));
+    assert!(client.feed.error.is_none());
+    picker.set_property("selected", 0u32);
+    client
+        .ui
+        .get("exclude_group")
+        .emit_by_name::<()>("clicked", &[]);
+    dispatch(client, rx);
+    assert_eq!(client.ui.text("rule_text"), "[!][Databases]");
+    picker.set_property("selected", 3u32);
+    client
+        .ui
+        .get("include_group")
+        .emit_by_name::<()>("clicked", &[]);
+    dispatch(client, rx);
+    let rule = "[!][Databases] AND [Production]";
+    assert_eq!(client.ui.text("rule_text"), rule);
+    assert_eq!(
+        preview.property::<String>("label"),
+        "Matches 3 of 6 problems"
+    );
+    let count_preview = client.ui.get("rule_count_row");
+    assert_eq!(
+        count_preview.property::<String>("subtitle"),
+        "Counting 3 of 6"
+    );
+    client.ui.get("filter_count").set_property("active", false);
+    dispatch(client, rx);
+    assert_eq!(
+        count_preview.property::<String>("subtitle"),
+        "Counting 4 of 6"
+    );
+    client.ui.get("filter_count").set_property("active", true);
+    assert!(apply.property::<bool>("sensitive"));
+    client.ui.get("filter_alerts").set_property("active", false);
+    assert_eq!(client.store.preferences().unwrap(), initial);
+    apply.emit_by_name::<()>("clicked", &[]);
+    dispatch(client, rx);
+    let stored = client.store.preferences().unwrap();
+    assert_eq!(stored.problem_filter.text(), rule);
+    assert!(stored.filter_count && !stored.filter_alerts);
+    assert_eq!(
+        client
+            .ui
+            .get("count_minimum")
+            .property::<String>("subtitle"),
+        "Counting 3 of 6"
+    );
+    client.action(Action::Back);
+    assert!(client.page == Page::Home);
+    assert!(client.ui.get("rule_bar").property::<bool>("visible"));
+    assert_eq!(count.property::<String>("label"), "6");
+    client.ui.get("use_rule").set_property("active", true);
+    dispatch(client, rx);
+    assert_eq!(count.property::<String>("label"), "3 / 6");
+    let mut restricted = demo::snapshot();
+    restricted[1].groups = Default::default();
+    client.reply(Reply::Updated(Ok(restricted)));
+    assert_eq!(count.property::<String>("label"), "2 / 6");
+    assert!(
+        client
+            .ui
+            .get("banner_text")
+            .property::<String>("label")
+            .contains("trigger.get")
+    );
+    client.reply(Reply::Updated(Ok(demo::snapshot())));
+    assert!(!client.ui.get("banner").property::<bool>("visible"));
+    assert_eq!(count.property::<String>("label"), "3 / 6");
+    client.ui.get("state_filter").set_property("selected", 2u32);
+    dispatch(client, rx);
+    assert_eq!(
+        client.ui.get("empty").property::<String>("title"),
+        "No matches"
+    );
+    client.action(Action::Reset);
+    assert!(!client.ui.active("use_rule"));
+    assert_eq!(client.store.preferences().unwrap(), stored);
+    client
+        .ui
+        .get("edit_rule")
+        .emit_by_name::<()>("clicked", &[]);
+    dispatch(client, rx);
+    assert!(matches!(request(), Request::HostGroups));
+    assert_eq!(client.ui.text("rule_text"), rule);
+    client.action(Action::ClearRule);
+    client.action(Action::ApplyRule);
+    client.reply(Reply::HostGroups(Ok(vec![])));
+    dispatch(client, rx);
+    assert!(client.page == Page::Home);
+    assert!(!client.ui.get("rule_bar").property::<bool>("visible"));
+    assert!(!client.store.preferences().unwrap().problem_filter.active());
 }

@@ -3,10 +3,12 @@
 // Author: Denys Fedoryshchenko <denys.f@collabora.com>
 
 //! Domain types and pure monitoring decisions. Nothing here requires a display or D-Bus.
+use crate::rule::Rule;
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::Reverse,
     collections::HashSet,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -70,6 +72,8 @@ pub struct Problem {
     pub started: u64,
     pub name: String,
     pub hosts: String,
+    /// Visible host groups for this trigger, shared across events. Empty means unknown.
+    pub groups: Arc<[String]>,
     pub severity: Severity,
     pub acknowledged: bool,
     pub suppressed: bool,
@@ -98,6 +102,10 @@ pub struct Preferences {
     pub show_details: bool,
     pub show_count: bool,
     pub count_minimum: Severity,
+    pub count_acknowledged: bool,
+    pub problem_filter: Rule,
+    pub filter_alerts: bool,
+    pub filter_count: bool,
     pub snoozed_until: u64,
 }
 
@@ -112,6 +120,10 @@ impl Default for Preferences {
             show_details: true,
             show_count: true,
             count_minimum: Severity::Unclassified,
+            count_acknowledged: false,
+            problem_filter: Rule::default(),
+            filter_alerts: true,
+            filter_count: true,
             snoozed_until: 0,
         }
     }
@@ -122,10 +134,11 @@ impl Preferences {
         self.notify && self.snoozed_until <= time
     }
 
-    fn allows(&self, problem: &Problem) -> bool {
+    pub fn allows(&self, problem: &Problem) -> bool {
         problem.severity >= self.minimum
             && (self.include_acknowledged || !problem.acknowledged)
             && (self.include_suppressed || !problem.suppressed)
+            && (!self.filter_alerts || self.problem_filter.matches(problem))
     }
 
     pub fn delay(&self, failures: u32) -> u64 {
@@ -176,9 +189,16 @@ impl Feed {
         self.error = Some(error);
     }
 
-    pub fn count_at_least(&self, minimum: Severity) -> usize {
+    pub fn tray_count(&self, prefs: &Preferences) -> usize {
         // accept() sorts by descending severity, so qualifying problems come first.
-        self.problems.partition_point(|p| p.severity >= minimum)
+        let end = self
+            .problems
+            .partition_point(|p| p.severity >= prefs.count_minimum);
+        self.problems[..end]
+            .iter()
+            .filter(|p| prefs.count_acknowledged || !p.acknowledged)
+            .filter(|p| !prefs.filter_count || prefs.problem_filter.matches(p))
+            .count()
     }
 
     pub fn find(&self, event: u64) -> Option<&Problem> {
@@ -203,17 +223,40 @@ pub enum Status {
     Suppressed,
 }
 
-#[derive(Default)]
-pub struct Filter {
-    pub query: String,
-    pub severity: Option<Severity>,
-    pub status: Status,
-    pub sort: Sort,
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Comparison {
+    #[default]
+    Exactly,
+    AtLeast,
+    Above,
 }
 
-impl Filter {
+impl Comparison {
+    pub fn matches(self, actual: Severity, level: Severity) -> bool {
+        match self {
+            Self::Exactly => actual == level,
+            Self::AtLeast => actual >= level,
+            Self::Above => actual > level,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Filter<'a> {
+    pub query: String,
+    pub severity: Option<Severity>,
+    pub comparison: Comparison,
+    pub status: Status,
+    pub sort: Sort,
+    pub rule: Option<&'a Rule>,
+}
+
+impl Filter<'_> {
     pub fn active(&self) -> bool {
-        !self.query.trim().is_empty() || self.severity.is_some() || self.status != Status::Any
+        !self.query.trim().is_empty()
+            || self.severity.is_some()
+            || self.status != Status::Any
+            || self.rule.is_some_and(Rule::active)
     }
 
     pub fn apply<'a>(&self, feed: &'a Feed) -> Vec<&'a Problem> {
@@ -227,7 +270,8 @@ impl Filter {
             .problems
             .iter()
             .filter(|p| {
-                self.severity.is_none_or(|s| p.severity == s)
+                self.severity
+                    .is_none_or(|s| self.comparison.matches(p.severity, s))
                     && match self.status {
                         Status::Any => true,
                         Status::Unacknowledged => !p.acknowledged,
@@ -235,6 +279,7 @@ impl Filter {
                         Status::Suppressed => p.suppressed,
                     }
             })
+            .filter(|p| self.rule.is_none_or(|rule| rule.matches(p)))
             .filter(|p| {
                 if let Some(id) = exact_event {
                     return p.event == id;
@@ -267,6 +312,7 @@ mod tests {
             started: event,
             name: "Disk almost full".into(),
             hosts: format!("DB-{event}"),
+            groups: Arc::default(),
             severity,
             acknowledged: false,
             suppressed: false,
@@ -279,6 +325,91 @@ mod tests {
             serde_json::from_str(r#"{"minimum":"high","show_count":true}"#).unwrap();
         assert_eq!(prefs.minimum, Severity::High);
         assert_eq!(prefs.count_minimum, Severity::Unclassified);
+        assert!(!prefs.count_acknowledged && !prefs.include_acknowledged);
+        assert!(!prefs.problem_filter.active());
+        assert!(prefs.filter_count && prefs.filter_alerts);
+    }
+
+    #[test]
+    fn saved_rule_narrows_alerts_without_removing_events_or_replaying_them() {
+        let mut prefs = Preferences {
+            problem_filter: "[!][Databases] AND [Production]".to_string().into(),
+            ..Default::default()
+        };
+        let mut feed = Feed::default();
+        feed.accept(vec![], &prefs, 1);
+        let mut rows = crate::demo::snapshot();
+        assert_eq!(feed.accept(rows.clone(), &prefs, 2), [4608, 4606, 4605]);
+        assert_eq!(feed.problems.len(), 6);
+        assert_eq!(feed.tray_count(&prefs), 3);
+        prefs.filter_count = false;
+        assert_eq!(feed.tray_count(&prefs), 5);
+        rows[0].groups = ["Production".into()].into();
+        rows[2].acknowledged = false;
+        assert!(feed.accept(rows.clone(), &prefs, 3).is_empty());
+        prefs.filter_alerts = false;
+        rows.push(problem(5011, Severity::High));
+        assert_eq!(feed.accept(rows, &prefs, 4), [5011]);
+        prefs.filter_alerts = true;
+        assert!(!prefs.allows(feed.find(5011).unwrap()));
+    }
+
+    #[test]
+    fn acknowledged_opt_ins_are_independent_and_update_on_the_next_snapshot() {
+        let mut prefs = Preferences::default();
+        let mut feed = Feed::default();
+        let mut rows = vec![problem(12, Severity::High)];
+        feed.accept(vec![], &prefs, 1);
+        assert_eq!(feed.accept(rows.clone(), &prefs, 2), [12]);
+        assert_eq!(feed.tray_count(&prefs), 1);
+        rows[0].acknowledged = true;
+        assert!(feed.accept(rows.clone(), &prefs, 3).is_empty());
+        assert_eq!(feed.tray_count(&prefs), 0);
+        assert!(!prefs.allows(&rows[0]));
+        prefs.count_acknowledged = true;
+        assert_eq!(feed.tray_count(&prefs), 1);
+        assert!(!prefs.allows(&rows[0]));
+        prefs.include_acknowledged = true;
+        rows.push(Problem {
+            event: 13,
+            ..rows[0].clone()
+        });
+        assert_eq!(feed.accept(rows, &prefs, 4), [13]);
+    }
+
+    #[test]
+    fn exact_inclusive_and_strict_severity_filters_compose_with_state_and_rule() {
+        let mut feed = Feed::default();
+        feed.accept(crate::demo::snapshot(), &Preferences::default(), 1);
+        let rule = Rule::from("[Production] AND NOT [Databases]".to_string());
+        let mut filter = Filter {
+            severity: Some(Severity::Warning),
+            status: Status::Unacknowledged,
+            rule: Some(&rule),
+            ..Default::default()
+        };
+        let events = |filter: &Filter| {
+            filter
+                .apply(&feed)
+                .iter()
+                .map(|p| p.event)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(events(&filter), [4605]);
+        filter.comparison = Comparison::AtLeast;
+        assert_eq!(events(&filter), [4608, 4606, 4605]);
+        filter.comparison = Comparison::Above;
+        assert_eq!(events(&filter), [4608, 4606]);
+        filter.query = "store".into();
+        assert_eq!(events(&filter), [4606]);
+        filter.query.clear();
+        filter.rule = None;
+        filter.severity = Some(Severity::Disaster);
+        assert!(events(&filter).is_empty());
+        filter.severity = None;
+        assert_eq!(events(&filter).len(), 5);
+        filter.status = Status::Acknowledged;
+        assert_eq!(events(&filter), [4607]);
     }
 
     #[test]

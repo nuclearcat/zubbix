@@ -15,13 +15,39 @@ browser for investigation and actions. It never acknowledges or changes events.
 The first successful check populates the list silently.
 By default, Zubbix checks once a minute and notifies for new unacknowledged,
 unsuppressed problems of severity Warning or higher.
-The tray count includes all severities by default.
+The tray count includes unacknowledged problems of all severities by default.
 In Preferences under Background, set Count at or Above to Warning
 to exclude Information and Not classified from the number beside the icon.
-This leaves the problem list and notifications unchanged.
+Count Acknowledged Problems and Include Acknowledged Problems control
+the tray count and new notifications independently.
 .PP
 Closing the window keeps the monitor running on the session bus.
 Launch Zubbix again to show it. Press Ctrl+Q to quit.
+.SH FILTERS
+The Problems list starts on Unacknowledged.
+Choose All states to include acknowledged problems.
+Select a severity, then choose Exactly, At or above or Above.
+At or above Warning includes Warning. Above Warning starts at Average.
+.PP
+In Preferences, open Problem Filter to combine host groups, state and severity.
+For example, the following expression includes unacknowledged Production
+problems at Warning or higher and excludes Lab.
+.PP
+.nf
+[!][Lab] AND [Production] AND UNACK AND severity >= Warning
+.fi
+.PP
+Use brackets around case-sensitive group names. An asterisk matches any
+sequence of characters. A problem matches if any of its trigger's host
+groups matches the name. Use NOT, ! or [!] to exclude a match.
+NOT binds more tightly than AND, which binds more tightly than OR.
+Use parentheses to group conditions. State tests include ACK, UNACK and
+SUPPRESSED. Severity comparisons accept =, >= and >.
+.PP
+The filter can narrow alerts and the tray count independently.
+Use saved filter applies it to the list as well.
+If the result depends on missing host group data, the problem is excluded
+from filtered results. Clear the expression and select Apply to remove it.
 .SH OPTIONS
 .TP
 .B \-\-background
@@ -41,7 +67,7 @@ Show the application version.
 Server URL and whether to look for a token in the desktop Secret Service.
 .TP
 .I $XDG_CONFIG_HOME/zubbix/preferences.json
-Polling, notification and pause settings.
+Polling, notifications, tray preferences and the saved problem filter.
 .TP
 .I $XDG_CONFIG_HOME/autostart/org.zubbix.Zubbix.desktop
 Optional start-at-login entry.

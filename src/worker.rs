@@ -19,6 +19,7 @@ pub enum Request {
         remember: bool,
     },
     Refresh,
+    HostGroups,
     Forget,
 }
 
@@ -29,6 +30,7 @@ pub enum Reply {
     Connected(Profile, Snapshot, Option<&'static str>),
     Rejected(String),
     Updated(Snapshot),
+    HostGroups(Result<Vec<String>, api::Error>),
     ForgetFailed(&'static str),
 }
 
@@ -54,6 +56,13 @@ pub fn start(store: Store) -> (mpsc::Sender<Request>, async_channel::Receiver<Re
                     Some(s) => Reply::Updated(s.poll()),
                     None => continue,
                 },
+                Request::HostGroups => Reply::HostGroups(
+                    worker
+                        .session
+                        .as_ref()
+                        .ok_or(api::Error::Access)
+                        .and_then(Session::host_groups),
+                ),
                 Request::Forget => worker.forget(),
             };
             if replies.send_blocking(reply).is_err() {

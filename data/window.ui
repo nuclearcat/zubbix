@@ -294,24 +294,55 @@
                 <child><object class="GtkBox" id="filters">
                   <property name="spacing">8</property><property name="margin-top">20</property>
                   <property name="margin-bottom">12</property>
-                  <child><object class="GtkDropDown" id="level_filter">
-                    <property name="tooltip-text">Filter by severity</property>
-                    <property name="model"><object class="GtkStringList"><items>
-                      <item>All severities</item><item>Disaster</item><item>High</item><item>Average</item>
-                      <item>Warning</item><item>Information</item><item>Not classified</item>
-                    </items></object></property>
+                  <child><object class="GtkBox">
+                    <style><class name="linked"/></style>
+                    <child><object class="GtkDropDown" id="level_match">
+                      <property name="visible">false</property>
+                      <property name="tooltip-text">How to match the selected severity</property>
+                      <property name="model"><object class="GtkStringList"><items>
+                        <item>Exactly</item><item>At or above</item><item>Above</item>
+                      </items></object></property>
+                    </object></child>
+                    <child><object class="GtkDropDown" id="level_filter">
+                      <property name="hexpand">true</property>
+                      <property name="tooltip-text">Choose a severity to match exactly, at or above, or above</property>
+                      <property name="model"><object class="GtkStringList"><items>
+                        <item>All severities</item><item>Disaster</item><item>High</item><item>Average</item>
+                        <item>Warning</item><item>Information</item><item>Not classified</item>
+                      </items></object></property>
+                    </object></child>
                   </object></child>
-                  <child><object class="GtkDropDown" id="state_filter">
-                    <property name="tooltip-text">Filter by state</property>
-                    <property name="model"><object class="GtkStringList"><items>
-                      <item>All states</item><item>Unacknowledged</item><item>Acknowledged</item><item>Suppressed</item>
-                    </items></object></property>
+                  <child><object class="GtkBox">
+                    <property name="spacing">8</property>
+                    <child><object class="GtkDropDown" id="state_filter">
+                      <property name="tooltip-text">Filter by state</property>
+                      <property name="hexpand">true</property>
+                      <property name="model"><object class="GtkStringList"><items>
+                        <item>All states</item><item>Unacknowledged</item><item>Acknowledged</item><item>Suppressed</item>
+                      </items></object></property>
+                    </object></child>
+                    <child><object class="GtkMenuButton">
+                      <property name="icon-name">view-sort-descending-symbolic</property>
+                      <property name="tooltip-text">Sort Problems</property>
+                      <property name="menu-model">sort_menu</property>
+                    </object></child>
                   </object></child>
-                  <child><object class="GtkBox"><property name="hexpand">true</property></object></child>
-                  <child><object class="GtkMenuButton">
-                    <property name="icon-name">view-sort-descending-symbolic</property>
-                    <property name="tooltip-text">Sort Problems</property>
-                    <property name="menu-model">sort_menu</property>
+                </object></child>
+                <child><object class="GtkBox" id="rule_bar">
+                  <property name="visible">false</property>
+                  <property name="spacing">8</property><property name="margin-bottom">12</property>
+                  <child><object class="GtkCheckButton" id="use_rule">
+                    <property name="label">Use saved filter</property>
+                  </object></child>
+                  <child><object class="GtkLabel" id="rule_summary">
+                    <property name="ellipsize">end</property><property name="single-line-mode">true</property>
+                    <property name="hexpand">true</property><property name="xalign">0</property>
+                    <style><class name="secondary"/><class name="monospace"/></style>
+                  </object></child>
+                  <child><object class="GtkButton" id="edit_rule">
+                    <style><class name="flat"/></style>
+                    <property name="icon-name">document-edit-symbolic</property>
+                    <property name="tooltip-text">Edit Problem Filter</property>
                   </object></child>
                 </object></child>
                 <child><object class="GtkListBox" id="list">
@@ -387,12 +418,22 @@
                         </items></object></property>
                       </object>
                     </child>
+                    <child>
+                      <object class="AdwActionRow" id="rule_row">
+                        <property name="title">Problem Filter</property>
+                        <property name="use-markup">false</property>
+                        <property name="subtitle-lines">2</property>
+                        <property name="activatable">true</property>
+                        <child type="prefix"><object class="GtkImage"><property name="icon-name">edit-find-symbolic</property></object></child>
+                        <child><object class="GtkImage"><property name="icon-name">go-next-symbolic</property></object></child>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>
                   <object class="AdwPreferencesGroup">
                     <property name="title">Notifications</property>
-                    <property name="description">Choose which new problems trigger alerts. The list still shows all active problems.</property>
+                    <property name="description">Choose which new problems trigger alerts. The list has its own filters.</property>
                     <child>
                       <object class="AdwActionRow" id="notify_row">
                         <property name="title">Desktop Notifications</property>
@@ -455,6 +496,13 @@
                       </object>
                     </child>
                     <child>
+                      <object class="AdwActionRow" id="count_ack_row">
+                        <property name="title">Count Acknowledged Problems</property>
+                        <property name="activatable-widget">count_ack</property>
+                        <child><object class="GtkSwitch" id="count_ack"><property name="valign">center</property></object></child>
+                      </object>
+                    </child>
+                    <child>
                       <object class="AdwActionRow" id="login_row">
                         <property name="title">Start at Login</property>
                         <property name="activatable-widget">login</property>
@@ -491,6 +539,129 @@
         </property>
       </object>
     </child>
+  </object>
+
+  <object class="GtkBox" id="rule_editor">
+    <property name="orientation">vertical</property>
+    <child><object class="AdwHeaderBar">
+      <property name="show-start-title-buttons">false</property>
+      <property name="show-end-title-buttons">false</property>
+      <property name="title-widget"><object class="AdwWindowTitle"><property name="title">Problem Filter</property></object></property>
+      <child type="start"><object class="GtkButton">
+        <property name="label">Cancel</property><property name="action-name">app.back</property>
+      </object></child>
+      <child type="end"><object class="GtkButton" id="apply_rule">
+        <style><class name="suggested-action"/></style>
+        <property name="label">Apply</property>
+      </object></child>
+    </object></child>
+    <child><object class="GtkScrolledWindow">
+      <property name="vexpand">true</property><property name="hscrollbar-policy">never</property>
+      <property name="child"><object class="AdwClamp">
+        <property name="maximum-size">600</property>
+        <property name="child"><object class="GtkBox">
+          <property name="orientation">vertical</property><property name="spacing">12</property>
+          <property name="margin-start">20</property><property name="margin-end">20</property>
+          <property name="margin-top">20</property><property name="margin-bottom">24</property>
+          <child><object class="GtkBox">
+            <child><object class="GtkLabel">
+              <property name="label">Filter expression</property><property name="xalign">0</property>
+              <property name="hexpand">true</property><style><class name="heading"/></style>
+            </object></child>
+            <child><object class="GtkButton" id="clear_rule">
+              <style><class name="flat"/></style><property name="label">Clear</property>
+            </object></child>
+          </object></child>
+          <child><object class="GtkScrolledWindow">
+            <style><class name="card"/></style>
+            <property name="min-content-height">92</property>
+            <property name="hscrollbar-policy">never</property>
+            <property name="child"><object class="GtkTextView" id="rule_view">
+              <property name="buffer"><object class="GtkTextBuffer" id="rule_text"/></property>
+              <property name="monospace">true</property><property name="wrap-mode">word-char</property>
+              <property name="accepts-tab">false</property>
+              <property name="top-margin">12</property><property name="bottom-margin">12</property>
+              <property name="left-margin">12</property><property name="right-margin">12</property>
+              <accessibility><property name="label">Problem filter expression</property></accessibility>
+            </object></property>
+          </object></child>
+          <child><object class="GtkBox">
+            <style><class name="linked"/></style>
+            <child><object class="GtkButton" id="insert_and"><property name="label">AND</property></object></child>
+            <child><object class="GtkButton" id="insert_or"><property name="label">OR</property></object></child>
+            <child><object class="GtkButton" id="insert_not"><property name="label">NOT</property></object></child>
+            <child><object class="GtkButton" id="insert_left"><property name="label">(</property></object></child>
+            <child><object class="GtkButton" id="insert_right"><property name="label">)</property></object></child>
+          </object></child>
+          <child><object class="GtkLabel" id="rule_preview">
+            <property name="xalign">0</property><property name="wrap">true</property>
+            <style><class name="heading"/></style>
+          </object></child>
+          <child><object class="GtkBox" id="group_picker">
+            <property name="spacing">6</property>
+            <child><object class="GtkDropDown" id="group_choice">
+              <property name="hexpand">true</property>
+              <property name="tooltip-text">Search host groups</property>
+              <property name="model"><object class="GtkStringList" id="group_names"/></property>
+              <property name="expression"><lookup type="GtkStringObject" name="string"/></property>
+              <property name="enable-search">true</property>
+              <property name="factory"><object class="GtkBuilderListItemFactory">
+                <property name="bytes"><![CDATA[
+                  <interface>
+                    <template class="GtkListItem">
+                      <property name="child"><object class="GtkLabel">
+                        <property name="xalign">0</property><property name="ellipsize">middle</property>
+                        <property name="max-width-chars">48</property>
+                        <binding name="label"><lookup name="string" type="GtkStringObject">
+                          <lookup name="item">GtkListItem</lookup>
+                        </lookup></binding>
+                        <binding name="tooltip-text"><lookup name="string" type="GtkStringObject">
+                          <lookup name="item">GtkListItem</lookup>
+                        </lookup></binding>
+                      </object></property>
+                    </template>
+                  </interface>
+                ]]></property>
+              </object></property>
+            </object></child>
+            <child><object class="GtkButton" id="include_group"><property name="label">Include</property></object></child>
+            <child><object class="GtkButton" id="exclude_group"><property name="label">Exclude</property></object></child>
+          </object></child>
+          <child><object class="GtkLabel" id="group_hint">
+            <property name="wrap">true</property><property name="xalign">0</property>
+            <style><class name="secondary"/></style>
+          </object></child>
+          <child><object class="GtkLabel">
+            <property name="label">Use [Group name] with exact capitalization or * as a wildcard. Exclude a group with [!] or NOT. Leave blank to remove the filter.</property>
+            <property name="xalign">0</property><property name="wrap">true</property>
+          </object></child>
+          <child><object class="GtkLabel">
+            <property name="label">[!][Lab] AND [Production]</property>
+            <property name="selectable">true</property><property name="xalign">0</property><property name="wrap">true</property>
+            <style><class name="monospace"/></style>
+          </object></child>
+          <child><object class="GtkLabel">
+            <property name="label">Combine groups with ACK, UNACK, SUPPRESSED or a comparison such as severity &gt;= Warning. Use = for exactly or &gt; for above.</property>
+            <property name="xalign">0</property><property name="wrap">true</property>
+          </object></child>
+          <child><object class="AdwPreferencesGroup">
+            <property name="margin-top">8</property>
+            <property name="title">Apply Filter To</property>
+            <property name="description">Your severity and acknowledgment settings still apply. You can switch the filter on separately in the Problems list.</property>
+            <child><object class="AdwActionRow" id="rule_alert_row">
+              <property name="title">New Problem Alerts</property>
+              <property name="activatable-widget">filter_alerts</property>
+              <child><object class="GtkSwitch" id="filter_alerts"><property name="valign">center</property></object></child>
+            </object></child>
+            <child><object class="AdwActionRow" id="rule_count_row">
+              <property name="title">Tray Count</property>
+              <property name="activatable-widget">filter_count</property>
+              <child><object class="GtkSwitch" id="filter_count"><property name="valign">center</property></object></child>
+            </object></child>
+          </object></child>
+        </object></property>
+      </object></property>
+    </object></child>
   </object>
 
   <object class="GtkBox" id="shortcuts">
@@ -559,6 +730,7 @@
             <child><object class="GtkStackPage"><property name="name">setup</property><property name="child">setup</property></object></child>
             <child><object class="GtkStackPage"><property name="name">home</property><property name="child">home</property></object></child>
             <child><object class="GtkStackPage"><property name="name">settings</property><property name="child">settings</property></object></child>
+            <child><object class="GtkStackPage"><property name="name">rule_editor</property><property name="child">rule_editor</property></object></child>
             <child><object class="GtkStackPage"><property name="name">shortcuts</property><property name="child">shortcuts</property></object></child>
           </object>
         </property>

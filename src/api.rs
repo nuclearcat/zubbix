@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     io::Read,
+    sync::Arc,
     time::Duration,
 };
 use thiserror::Error;
@@ -118,12 +119,13 @@ pub enum Error {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Auth {
-    Legacy,
-    Bearer,
+enum ApiVersion {
+    V60,
+    V62,
+    V64OrLater,
 }
 
-impl Auth {
+impl ApiVersion {
     fn detect(version: &str) -> Result<Self, Error> {
         let mut parts = version.split('.');
         let mut number = || {
@@ -134,8 +136,9 @@ impl Auth {
         };
         match (number()?, number()?) {
             (0..=5, _) => Err(Error::Version),
-            (6, 0..=3) => Ok(Self::Legacy),
-            _ => Ok(Self::Bearer),
+            (6, 0..=1) => Ok(Self::V60),
+            (6, 2..=3) => Ok(Self::V62),
+            _ => Ok(Self::V64OrLater),
         }
     }
 }
@@ -155,7 +158,7 @@ pub struct Session {
     client: Client,
     server: Server,
     token: Secret,
-    auth: Option<Auth>,
+    version: Option<ApiVersion>,
 }
 
 impl Session {
@@ -172,7 +175,7 @@ impl Session {
             client,
             server,
             token,
-            auth: None,
+            version: None,
         })
     }
 
@@ -184,9 +187,9 @@ impl Session {
     ) -> Result<Value, Error> {
         let mut body = json!({"jsonrpc":"2.0", "method":method, "params":params, "id":1});
         let mut request = self.client.post(self.server.endpoint());
-        match self.auth {
-            Some(Auth::Legacy) => body["auth"] = json!(self.token.as_str()),
-            Some(Auth::Bearer) => request = request.bearer_auth(self.token.as_str()),
+        match self.version {
+            Some(ApiVersion::V60 | ApiVersion::V62) => body["auth"] = json!(self.token.as_str()),
+            Some(ApiVersion::V64OrLater) => request = request.bearer_auth(self.token.as_str()),
             None => debug_assert_eq!(method, "apiinfo.version"),
         }
         let response = send(request.json(&body)).map_err(|err| {
@@ -228,13 +231,31 @@ impl Session {
         self.poll_with(RequestBuilder::send)
     }
 
+    /// Suggestions for the editor only. Polling never requires hostgroup.get.
+    pub fn host_groups(&self) -> Result<Vec<String>, Error> {
+        self.host_groups_with(RequestBuilder::send)
+    }
+
+    fn host_groups_with(
+        &self,
+        send: impl Fn(RequestBuilder) -> reqwest::Result<Response>,
+    ) -> Result<Vec<String>, Error> {
+        if self.version.is_none() {
+            return Err(Error::Access);
+        }
+        let rows = self.call(&send, "hostgroup.get", json!({"output":["name"]}))?;
+        group_names(&rows).ok_or(Error::Protocol)
+    }
+
     fn poll_with(
         &mut self,
         send: impl Fn(RequestBuilder) -> reqwest::Result<Response>,
     ) -> Result<Vec<Problem>, Error> {
-        if self.auth.is_none() {
+        if self.version.is_none() {
             let version = self.call(&send, "apiinfo.version", json!([]))?;
-            self.auth = Some(Auth::detect(version.as_str().ok_or(Error::Protocol)?)?);
+            self.version = Some(ApiVersion::detect(
+                version.as_str().ok_or(Error::Protocol)?,
+            )?);
         }
         let result = self.call(&send, "problem.get", json!({
             "source":0, "object":0, "recent":false,
@@ -242,19 +263,25 @@ impl Session {
         }));
         if matches!(result, Err(Error::Access)) {
             // Also recover after a Zabbix upgrade changes the accepted auth scheme.
-            self.auth = None;
+            self.version = None;
         }
         let mut problems = parse_problems(&result?)?;
         if !problems.is_empty() {
             // problem.get can still return unresolved events after a host is disabled.
             // Ask Zabbix which triggers are monitored in the same batch as host names.
             let ids: BTreeSet<_> = problems.iter().map(|p| p.trigger.to_string()).collect();
+            let selector = if self.version == Some(ApiVersion::V60) {
+                "selectGroups"
+            } else {
+                "selectHostGroups"
+            };
             match self.call(
                 &send,
                 "trigger.get",
                 json!({
                     "triggerids":ids, "monitored":true,
-                    "output":["triggerid"], "selectHosts":["name","host"]
+                    "output":["triggerid"], "selectHosts":["name","host"],
+                    (selector):["name"]
                 }),
             ) {
                 Ok(result) => retain_monitored(&mut problems, ids, &result)?,
@@ -317,9 +344,28 @@ fn parse_problems(result: &Value) -> Result<Vec<Problem>, Error> {
             acknowledged: flag(&row["acknowledged"])?,
             suppressed: flag(&row["suppressed"])?,
             hosts: String::new(),
+            groups: Arc::default(),
         });
     }
     Ok(problems)
+}
+
+// An incomplete list could make an exclusion incorrectly succeed. Preserve
+// exact names for matching and treat the entire membership as unknown if any
+// entry is unusable. Never put control characters in GTK properties.
+fn group_names(value: &Value) -> Option<Vec<String>> {
+    let names = value
+        .as_array()?
+        .iter()
+        .map(|row| {
+            row["name"].as_str().filter(|name| {
+                !name.trim().is_empty()
+                    && !name.contains(char::is_control)
+                    && name.chars().count() <= 2048
+            })
+        })
+        .collect::<Option<BTreeSet<_>>>()?;
+    Some(names.into_iter().map(String::from).collect())
 }
 
 fn retain_monitored(
@@ -348,13 +394,20 @@ fn retain_monitored(
             .filter(|s| !s.is_empty())
             .collect();
         let text = values.into_iter().collect::<Vec<_>>().join(", ");
-        names.insert(id, single_line(&text));
+        let groups: Arc<[String]> = trigger
+            .get("hostgroups")
+            .or_else(|| trigger.get("groups"))
+            .and_then(group_names)
+            .unwrap_or_default()
+            .into();
+        names.insert(id, (single_line(&text), groups));
     }
     problems.retain_mut(|p| {
-        let Some(hosts) = names.get(&p.trigger) else {
+        let Some((hosts, groups)) = names.get(&p.trigger) else {
             return false;
         };
         p.hosts.clone_from(hosts);
+        p.groups.clone_from(groups);
         true
     });
     Ok(())
@@ -458,7 +511,7 @@ mod tests {
 
     #[test]
     fn rpc_uses_version_appropriate_auth_and_batches_host_lookups() {
-        for version in ["6.0.41", "6.4.0", "7.0.0", "7.4.5", "8.0.0"] {
+        for version in ["6.0.41", "6.2.9", "6.4.0", "7.0.0", "7.4.5", "8.0.0"] {
             let mut client = session();
             let calls = Cell::new(0);
             for _ in 0..2 {
@@ -473,7 +526,7 @@ mod tests {
                     let auth = request.headers().get("Authorization");
                     if method == "apiinfo.version" {
                         assert!(auth.is_none() && body.get("auth").is_none());
-                    } else if version.starts_with("6.0") {
+                    } else if version.starts_with("6.0") || version.starts_with("6.2") {
                         assert!(auth.is_none());
                         assert_eq!(body["auth"], "test-token");
                     } else {
@@ -491,22 +544,60 @@ mod tests {
                         _ => {
                             assert_eq!(body["params"]["triggerids"],json!(["43"]));
                             assert_eq!(body["params"]["monitored"],true);
-                            json!([{"triggerid":43,"hosts":[{"name":"beta"},{"name":"","host":"alpha"}]}])
+                            let legacy = version.starts_with("6.0");
+                            let (select, other, groups) = if legacy {
+                                ("selectGroups", "selectHostGroups", "groups")
+                            } else {
+                                ("selectHostGroups", "selectGroups", "hostgroups")
+                            };
+                            assert_eq!(body["params"][select], json!(["name"]));
+                            assert!(body["params"].get(other).is_none());
+                            json!([{"triggerid":43,"hosts":[{"name":"beta"},{"name":"","host":"alpha"}],
+                                (groups):[{"name":"Web"},{"name":"Europe/West"},{"name":"Web"}]}])
                         },
                     };
                     reply(json!({"jsonrpc":"2.0","result":result,"id":1}))
                 }).unwrap();
                 assert_eq!(problems.len(), 2);
                 assert!(problems.iter().all(|p| p.hosts == "alpha, beta"));
+                assert!(problems.iter().all(|p| *p.groups == ["Europe/West", "Web"]));
+                assert!(Arc::ptr_eq(&problems[0].groups, &problems[1].groups));
             }
             assert_eq!(calls.get(), 5);
         }
     }
 
     #[test]
+    fn editor_suggestions_use_the_authenticated_session_but_are_optional() {
+        let mut client = session();
+        assert!(matches!(
+            client.host_groups_with(|_| panic!("unauthenticated request")),
+            Err(Error::Access)
+        ));
+        client.version = Some(ApiVersion::V64OrLater);
+        let groups = client
+            .host_groups_with(|builder| {
+                let request = builder.build().unwrap();
+                let body: Value =
+                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+                assert_eq!(request.headers()["Authorization"], "Bearer test-token");
+                assert_eq!(body["method"], "hostgroup.get");
+                assert_eq!(body["params"], json!({"output":["name"]}));
+                reply(json!({"jsonrpc":"2.0","id":1,"result":[
+                {"name":"West"},{"name":"East"},{"name":"West"}]}))
+            })
+            .unwrap();
+        assert_eq!(groups, ["East", "West"]);
+        let denied = client
+            .host_groups_with(|_| reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})));
+        assert!(matches!(denied, Err(Error::Access)));
+        assert_eq!(client.version, Some(ApiVersion::V64OrLater));
+    }
+
+    #[test]
     fn poll_drops_unresolved_problems_when_hosts_are_disabled() {
         let mut client = session();
-        client.auth = Some(Auth::Bearer);
+        client.version = Some(ApiVersion::V64OrLater);
         let mut other = row();
         other["eventid"] = json!("2");
         other["objectid"] = json!("44");
@@ -591,6 +682,30 @@ mod tests {
     }
 
     #[test]
+    fn absent_or_incomplete_groups_never_produce_partial_exclusion_matches() {
+        let rule = crate::rule::Rule::from("[!][Lab]".to_string());
+        for groups in [
+            json!([]),
+            json!(null),
+            json!({}),
+            json!([{"name":"OK"},{}]),
+            json!([{"name":"OK"},{"name":"bad\nname"}]),
+            json!([{"name":""}]),
+        ] {
+            let problems = poll_with_trigger_reply(|| {
+                reply(json!({
+                    "jsonrpc":"2.0","id":1,"result":[{"triggerid":"43",
+                        "hosts":[{"name":"online"}],"hostgroups":groups}]
+                }))
+            })
+            .unwrap();
+            assert_eq!(problems[0].hosts, "online");
+            assert!(problems[0].groups.is_empty());
+            assert!(!rule.matches(&problems[0]));
+        }
+    }
+
+    #[test]
     fn failed_or_malformed_trigger_lookups_do_not_replace_the_snapshot() {
         for result in [
             json!({}),
@@ -615,7 +730,7 @@ mod tests {
     #[test]
     fn failed_problem_auth_rechecks_version_on_next_poll() {
         let mut client = session();
-        client.auth = Some(Auth::Legacy);
+        client.version = Some(ApiVersion::V60);
         let rejected =
             client.poll_with(|_| reply(json!({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})));
         assert!(matches!(rejected, Err(Error::Access)));
@@ -642,13 +757,13 @@ mod tests {
             })
             .unwrap();
         assert!(result.is_empty());
-        assert_eq!(client.auth, Some(Auth::Bearer));
+        assert_eq!(client.version, Some(ApiVersion::V64OrLater));
     }
 
     #[test]
     fn mismatched_rpc_ids_invalid_json_and_oversized_snapshots_fail_closed() {
         let mut client = session();
-        client.auth = Some(Auth::Bearer);
+        client.version = Some(ApiVersion::V64OrLater);
         let mismatch = client.poll_with(|_| reply(json!({"jsonrpc":"2.0","id":9,"result":[]})));
         assert!(matches!(mismatch, Err(Error::Protocol)));
         let invalid = client.poll_with(|_| Ok(http::Response::new("<html>Sign in</html>").into()));

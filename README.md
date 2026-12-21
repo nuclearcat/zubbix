@@ -43,11 +43,11 @@ Zubbix is a native client for **Debian and Ubuntu** built with Rust, GTK 4 and l
   <img align="right" width="380" src="docs/screenshots/tray-light.png" alt="Tray menu with three problem previews, refresh, a one-hour pause and preferences.">
 </picture>
 
-The **tray icon** reflects the highest active severity. Supported panels show a problem count beside it. To exclude Information and Not classified from that number, open **Preferences → Background** and set **Count at or Above** to **Warning**. The tray menu and problem list still show the full total. Notification settings stay unchanged.
+The **tray icon** reflects the highest active severity. Supported panels show a count of unacknowledged problems beside it. To exclude Information and Not classified from that number, open **Preferences → Background** and set **Count at or Above** to **Warning**. The menu still shows the full total and previews.
 
 Pause bars mean alerts are muted. An exclamation mark means the last check failed.
 
-The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** for the full list. Search by host, problem, severity or event ID, then filter by state or sort by age. Select a row or a tray preview to open the event in your browser.
+The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** to open the list. It starts on **Unacknowledged**. Choose **All states** to include acknowledged problems. Search by host, problem, severity or event ID, or sort by age. Select a row or a tray preview to open the event in your browser.
 
 **Closing the window keeps monitoring active.** Reopen Zubbix from the tray or your application launcher. Choose **Quit** to stop.
 
@@ -60,7 +60,7 @@ Download the **[latest release](https://github.com/nuclearcat/zubbix/releases/la
 From the folder containing both files, verify the download and install it with APT.
 
 ```sh
-deb="zubbix_0.1.2_$(dpkg --print-architecture).deb"
+deb="zubbix_0.1.3_$(dpkg --print-architecture).deb"
 sha256sum -c "$deb.sha256" && sudo apt install "./$deb"
 ```
 
@@ -96,14 +96,14 @@ The package installs the launcher, notification actions, D-Bus service, icon and
 ## Connect to Zabbix
 
 1. Launch **Zubbix** and enter your frontend URL, such as `https://monitor.example.test/zabbix/`. Keep any reverse proxy path. An address ending in `api_jsonrpc.php` also works.
-2. In Zabbix, create an API token for an account with read access to the hosts you monitor. Allow [`problem.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) to list problems and [`trigger.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) to check monitoring status and display host names. If Zabbix denies access to `trigger.get`, Zubbix shows trigger IDs and may include problems from disabled hosts.
+2. In Zabbix, create an API token for an account with read access to the hosts you monitor. Allow [`problem.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/problem/get) to list problems and [`trigger.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/trigger/get) to check monitoring status and read host names and groups. Without `trigger.get`, Zubbix shows trigger IDs and may include problems from disabled hosts.
 3. Paste the token into **API Token**. Leave **Remember Token** on to use your desktop keyring, or turn it off for a session-only connection.
 4. Select **Connect**. Zubbix verifies the connection before saving it. The first successful check fills the list silently.
 5. Open **Preferences** and choose **Send Test Notification**. Enable **Start at Login** if you want Zubbix to start hidden with a saved token.
 
 <p align="center">
   <img src="docs/screenshots/setup.png" width="385" alt="Connection form with a fictional server URL, an empty API token field and instructions for creating a token.">
-  <img src="docs/screenshots/preferences.png" width="385" alt="Preferences showing separate notification and tray thresholds. Five of six problems count at Warning or above.">
+  <img src="docs/screenshots/preferences.png" width="385" alt="Preferences showing the problem filter, Warning alert threshold and a tray count of five unacknowledged problems out of six.">
 </p>
 
 ## Alert settings
@@ -113,15 +113,43 @@ By default, Zubbix checks **every minute** and alerts you to new **Warning or hi
 | In Preferences | What you can change |
 | --- | --- |
 | Check for Problems | Choose an interval from 15 seconds to 10 minutes. |
+| Problem Filter | Combine host groups, state and severity. Apply the rule to alerts, the tray count or both. |
 | Minimum Severity | Select the lowest severity that should interrupt you. |
 | Include Acknowledged / Suppressed | Include either group in new alerts independently. |
 | Show Problem Details | Turn off host and problem names in notifications and remove tray previews. |
 | Show Problem Count | Show a count beside the tray icon on supported panels. |
 | Count at or Above | Choose the lowest severity to include in the tray count. The default is **All severities**. A live preview shows how many match. |
+| Count Acknowledged Problems | Include acknowledged problems in the count independently of notifications. Off by default. |
 
 Select a desktop notification to reveal the problem, or use **Open in Zabbix** to go straight to the event. When several problems arrive together, Zubbix groups them and shows the highest severity first. While the window has focus, you get a single in-app alert with a **View** button.
 
 Use the bell to pause notifications for **15 minutes**, **1 hour** or **4 hours**. Checks continue, and paused alerts are never replayed.
+
+## Filter problems
+
+Open **Preferences → Monitoring → Problem Filter**. Search for a host group and choose **Include** or **Exclude**, or type an expression. Choose where to apply it, check the preview and select **Apply**. **Clear** followed by **Apply** removes the rule. Changing a filter never sends alerts for existing problems.
+
+| Expression | What matches |
+| --- | --- |
+| `[!][Lab] AND [Production]` | Production problems that have no host in Lab. |
+| `([Web servers] OR [Databases]) AND NOT [Test/*]` | Web or database problems outside the Test subgroups. |
+| `[Production] AND UNACK AND severity >= Warning` | Unacknowledged Production problems at Warning or higher. |
+| `[Network] AND (severity > Average OR ACK)` | Network problems above Average or already acknowledged. |
+| `severity = High AND NOT SUPPRESSED` | Unsuppressed High problems only. |
+
+<img align="right" src="docs/screenshots/problem-filter.png" width="360" alt="A filter excluding Databases matches five of six sample problems. Three meet alert criteria and four count in the tray.">
+
+Group names match **exactly**, including capitalization. A trigger can belong to several groups across its hosts. A single matching group satisfies `[Name]`, and any match makes `[!][Name]` fail. Hover over a problem to see its groups. Use `*` for any sequence of characters, including slashes. The picker escapes literal special characters for you. When typing, use `\*`, `\]`, `\\` and `[\!]` for a literal star, closing bracket, backslash or group named `!`.
+
+`NOT`, `!` and `[!]` mean the same thing. Negation runs first, then `AND`, then `OR`. Parentheses override this order. Keywords ignore capitalization. Severity accepts a name or Zabbix level from 0 to 5.
+
+Your existing notification and tray settings still apply. For instance, to receive alerts for `ACK` matches, turn on **Include Acknowledged Problems**. In the demo, `[!][Databases] AND ([Production] OR [Lab])` matches five of six problems. Four are unacknowledged and count in the tray. Three meet the default alert criteria.
+
+In **Problems**, select **Use saved filter** to apply the same rule alongside your search, state and severity. Pick a severity to reveal **Exactly**, **At or above** and **Above**. At or above Warning includes Warning. Above Warning starts at Average. These list controls stay local and survive refreshes. To see every problem, turn off **Use saved filter**, clear search and select **All severities** and **All states**.
+
+The editor optionally uses [`hostgroup.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/hostgroup/get) to suggest groups without active problems. If unavailable, you can still type names or choose from current problems. Checks use the groups visible to the token through `trigger.get`. If a rule's result depends on missing group data, the problem is skipped for that rule, even for an exclusion. The unfiltered list remains available.
+
+<br clear="right">
 
 ## Shortcuts
 

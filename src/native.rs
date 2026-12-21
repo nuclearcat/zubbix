@@ -7,6 +7,7 @@
 //! Keep the handful of C calls here, on the GTK main thread, and check the
 //! concrete GType before passing any object obtained from a UI definition.
 use gio::Application;
+use gio::prelude::ListModelExt;
 use glib::{Object, Type, gobject_ffi::GObject, prelude::*, translate::*};
 use std::{
     ffi::{CString, c_char, c_int},
@@ -39,6 +40,12 @@ unsafe extern "C" {
     fn gtk_widget_remove_css_class(widget: Raw, class: *const c_char);
     fn gtk_list_box_append(list: Raw, widget: Raw);
     fn gtk_list_box_remove(list: Raw, widget: Raw);
+    fn gtk_string_list_splice(
+        list: Raw,
+        position: u32,
+        removed: u32,
+        additions: *const *const c_char,
+    );
     fn gtk_css_provider_new() -> Raw;
     fn gtk_css_provider_load_from_data(provider: Raw, css: *const c_char, length: isize);
     fn gtk_style_context_add_provider_for_display(display: Raw, provider: Raw, priority: u32);
@@ -183,6 +190,19 @@ pub fn focus(widget: &Object) {
     unsafe {
         gtk_widget_grab_focus(checked(widget, "GtkWidget"));
     }
+}
+
+pub fn set_strings(list: &Object, names: &[String]) {
+    let raw = checked(list, "GtkStringList");
+    let count = list.downcast_ref::<gio::ListModel>().unwrap().n_items();
+    let strings: Vec<_> = names
+        .iter()
+        .map(|name| CString::new(name.as_str()).unwrap())
+        .collect();
+    let mut additions: Vec<_> = strings.iter().map(|name| name.as_ptr()).collect();
+    additions.push(ptr::null());
+    // SAFETY: GTK copies the null-terminated array before the strings are dropped.
+    unsafe { gtk_string_list_splice(raw, 0, count, additions.as_ptr()) }
 }
 
 pub fn style(widget: &Object, name: &str, enabled: bool) {

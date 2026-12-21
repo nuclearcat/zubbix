@@ -6,12 +6,20 @@
 use crate::model::{Problem, Severity, now};
 
 fn example(event: u64, severity: Severity, host: &str, name: &str, age: u64) -> Problem {
+    let groups = match host {
+        "db-primary-01" | "cache-02" => ["Production", "Databases"],
+        "worker-04" | "node-03" => ["Lab", "Linux servers"],
+        "store-01" => ["Production", "Storage"],
+        "backup-01" => ["Lab", "Storage"],
+        _ => ["Production", "Web servers"],
+    };
     Problem {
         event,
         trigger: event + 1000,
         started: now().saturating_sub(age),
         name: name.into(),
         hosts: host.into(),
+        groups: groups.map(String::from).into(),
         severity,
         acknowledged: false,
         suppressed: false,
