@@ -47,7 +47,7 @@ The **tray icon** reflects the highest active severity. Supported panels show a 
 
 Pause bars mean alerts are muted. An exclamation mark means the last check failed.
 
-The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** to open the list. It starts on **Unacknowledged**. Choose **All states** to include acknowledged problems. Search by host, problem, severity or event ID, or sort by age. Select a row or a tray preview to open the event in your browser.
+The menu previews up to three problems, highest severity first. Click the icon or choose **Show Problems** to open the list. It starts on **Unacknowledged** and then remembers your severity, state, sort order and saved filter choices. Choose **All states** to include acknowledged problems. Search by host, problem, severity or event ID, or sort by age. Select a row or a tray preview to open the event in your browser.
 
 **Closing the window keeps monitoring active.** Reopen Zubbix from the tray or your application launcher. Choose **Quit** to stop.
 
@@ -74,7 +74,7 @@ Run `zubbix --demo` to explore the client without a server or API token. If you'
 
 1. Press **Ctrl+F** and search for `#4609` to find the database problem on `db-primary-01`.
 2. Select **Simulate Alert**. You'll see an alert for `node-03` even though the search hides the new row.
-3. Choose **View** to clear the filter and highlight the new event.
+3. Choose **View** to clear the filter and highlight the new event. Your saved view returns when you close and reopen the window.
 
 Demo mode uses local sample data and temporary preferences. It leaves saved connections untouched, keeps alerts inside the app and opens no external links. Press **Ctrl+Q** to exit.
 
@@ -145,7 +145,7 @@ Group names match **exactly**, including capitalization. A trigger can belong to
 
 Your existing notification and tray settings still apply. For instance, to receive alerts for `ACK` matches, turn on **Include Acknowledged Problems**. In the demo, `[!][Databases] AND ([Production] OR [Lab])` matches five of six problems. Four are unacknowledged and count in the tray. Three meet the default alert criteria.
 
-In **Problems**, select **Use saved filter** to apply the same rule alongside your search, state and severity. Pick a severity to reveal **Exactly**, **At or above** and **Above**. At or above Warning includes Warning. Above Warning starts at Average. These list controls stay local and survive refreshes. To see every problem, turn off **Use saved filter**, clear search and select **All severities** and **All states**.
+In **Problems**, select **Use saved filter** to apply the same rule alongside your search, state and severity. Pick a severity to reveal **Exactly**, **At or above** and **Above**. At or above Warning includes Warning. Above Warning starts at Average. These list controls stay local and are remembered between sessions, except for the search text. To see every problem, turn off **Use saved filter**, clear search and select **All severities** and **All states**.
 
 The editor optionally uses [`hostgroup.get`](https://www.zabbix.com/documentation/current/en/manual/api/reference/hostgroup/get) to suggest groups without active problems. If unavailable, you can still type names or choose from current problems. Checks use the groups visible to the token through `trigger.get`. If a rule's result depends on missing group data, the problem is skipped for that rule, even for an exclusion. The unfiltered list remains available.
 

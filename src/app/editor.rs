@@ -182,11 +182,12 @@ impl Controller {
     }
 
     pub(super) fn apply_rule(&mut self) {
-        let prefs = self.draft();
+        let mut prefs = self.draft();
         if prefs.problem_filter.error().is_some() {
             self.preview_rule();
             return;
         }
+        prefs.list.use_filter &= prefs.problem_filter.active();
         self.save_preferences(prefs);
         self.rule_summary();
         self.list.reset_page();

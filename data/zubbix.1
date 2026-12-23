@@ -24,7 +24,8 @@ the tray count and new notifications independently.
 Closing the window keeps the monitor running on the session bus.
 Launch Zubbix again to show it. Press Ctrl+Q to quit.
 .SH FILTERS
-The Problems list starts on Unacknowledged.
+The Problems list starts on Unacknowledged. It remembers the severity, state,
+sort order and saved filter choices between sessions, but not the search text.
 Choose All states to include acknowledged problems.
 Select a severity, then choose Exactly, At or above or Above.
 At or above Warning includes Warning. Above Warning starts at Average.
@@ -67,7 +68,8 @@ Show the application version.
 Server URL and whether to look for a token in the desktop Secret Service.
 .TP
 .I $XDG_CONFIG_HOME/zubbix/preferences.json
-Polling, notifications, tray preferences and the saved problem filter.
+Polling, notifications, tray preferences, the saved problem filter and the
+Problems list view.
 .TP
 .I $XDG_CONFIG_HOME/autostart/org.zubbix.Zubbix.desktop
 Optional start-at-login entry.

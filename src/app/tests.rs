@@ -3,6 +3,7 @@
 // Author: Denys Fedoryshchenko <denys.f@collabora.com>
 
 use super::*;
+use crate::model::{Comparison, Sort, Status};
 use gio::ApplicationFlags;
 use std::time::Duration;
 
@@ -157,7 +158,49 @@ fn desktop_flow() {
     client.ui.get("state_filter").set_property("selected", 2u32);
     dispatch(&mut client, &rx);
     assert_eq!(client.ui.get("count").property::<String>("label"), "1 / 6");
+    level_match.set_property("selected", 1u32);
+    app.activate_action("sort", Some(&"oldest".to_variant()));
+    dispatch(&mut client, &rx);
+    let view = ListView {
+        severity: Some(Severity::High),
+        comparison: Comparison::AtLeast,
+        status: Status::Acknowledged,
+        sort: Sort::Oldest,
+        use_filter: false,
+    };
+    assert_eq!(client.store.preferences().unwrap().list, view);
+    // Reviewing an alert shows everything without replacing the saved view.
     app.activate_action("review", Some(&4609u64.to_variant()));
+    dispatch(&mut client, &rx);
+    assert_eq!(client.ui.get("count").property::<String>("label"), "6");
+    assert_eq!(client.store.preferences().unwrap().list, view);
+    client.action(Action::Hide);
+    client.action(Action::Show);
+    dispatch(&mut client, &rx);
+    assert_eq!(client.list.view(), view);
+    assert_eq!(client.ui.get("level_filter").property::<u32>("selected"), 2);
+    // Reconnecting, as on startup, restores the controls and the sort menu.
+    actions::set_sort(&app, Sort::Severity);
+    client.reply(Reply::Connected(
+        Profile {
+            url: server.url().into(),
+            remembered: true,
+        },
+        Ok(demo::snapshot()),
+        None,
+    ));
+    dispatch(&mut client, &rx);
+    assert_eq!(client.list.view(), view);
+    assert_eq!(level_match.property::<u32>("selected"), 1);
+    assert_eq!(client.ui.get("state_filter").property::<u32>("selected"), 2);
+    assert_eq!(
+        app.action_state("sort").unwrap().str(),
+        Some("oldest"),
+        "the menu follows the restored order"
+    );
+    assert_eq!(client.store.preferences().unwrap().list, view);
+    client.action(Action::Sort(Sort::Severity));
+    client.action(Action::Reset);
     dispatch(&mut client, &rx);
     assert_eq!(client.ui.get("count").property::<String>("label"), "6");
     client
@@ -361,6 +404,10 @@ fn filter_editor(client: &mut Controller, rx: &Receiver<Message>, request: impl 
     client.ui.get("use_rule").set_property("active", true);
     dispatch(client, rx);
     assert_eq!(count.property::<String>("label"), "3 / 6");
+    assert!(client.store.preferences().unwrap().list.use_filter);
+    client.restore_view();
+    dispatch(client, rx);
+    assert!(client.ui.active("use_rule"));
     let mut restricted = demo::snapshot();
     restricted[1].groups = Default::default();
     client.reply(Reply::Updated(Ok(restricted)));

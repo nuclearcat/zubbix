@@ -106,6 +106,7 @@ pub struct Preferences {
     pub problem_filter: Rule,
     pub filter_alerts: bool,
     pub filter_count: bool,
+    pub list: ListView,
     pub snoozed_until: u64,
 }
 
@@ -124,6 +125,7 @@ impl Default for Preferences {
             problem_filter: Rule::default(),
             filter_alerts: true,
             filter_count: true,
+            list: ListView::default(),
             snoozed_until: 0,
         }
     }
@@ -206,7 +208,8 @@ impl Feed {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Sort {
     #[default]
     Severity,
@@ -214,7 +217,8 @@ pub enum Sort {
     Oldest,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Status {
     #[default]
     Any,
@@ -223,7 +227,8 @@ pub enum Status {
     Suppressed,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Comparison {
     #[default]
     Exactly,
@@ -237,6 +242,29 @@ impl Comparison {
             Self::Exactly => actual == level,
             Self::AtLeast => actual >= level,
             Self::Above => actual > level,
+        }
+    }
+}
+
+/// The Problems list controls remembered between sessions. Search text is not stored.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct ListView {
+    pub severity: Option<Severity>,
+    pub comparison: Comparison,
+    pub status: Status,
+    pub sort: Sort,
+    pub use_filter: bool,
+}
+
+impl Default for ListView {
+    fn default() -> Self {
+        Self {
+            severity: None,
+            comparison: Comparison::default(),
+            status: Status::Unacknowledged,
+            sort: Sort::default(),
+            use_filter: false,
         }
     }
 }
@@ -328,6 +356,8 @@ mod tests {
         assert!(!prefs.count_acknowledged && !prefs.include_acknowledged);
         assert!(!prefs.problem_filter.active());
         assert!(prefs.filter_count && prefs.filter_alerts);
+        assert_eq!(prefs.list, ListView::default());
+        assert_eq!(prefs.list.status, Status::Unacknowledged);
     }
 
     #[test]

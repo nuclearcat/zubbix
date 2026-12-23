@@ -6,12 +6,12 @@ use crate::{
     actions::{self, Action, Message},
     api::{self, Secret, Server},
     demo,
-    model::{Feed, INTERVALS, Preferences, Severity, now},
+    model::{Feed, INTERVALS, ListView, Preferences, Severity, now},
     native::{self, Builder},
     notifications::Alerts,
     storage::{Profile, Store},
     tray::{self, Tray},
-    view::{self, List, local_time},
+    view::{List, local_time},
     worker::{self, Reply, Request, Snapshot},
 };
 use async_channel::{Receiver, Sender};
@@ -297,7 +297,7 @@ impl Controller {
                     self.disable_autostart();
                     self.list
                         .render(&self.ui, &self.feed, &self.prefs.problem_filter);
-                    view::reset_filters(&self.ui);
+                    self.restore_view();
                 }
                 self.setup(profile.as_ref(), error);
                 self.show();
@@ -311,9 +311,7 @@ impl Controller {
                 }
                 self.warning = warning.or(self.warning.filter(|_| previous == Busy::Reading));
                 self.feed = Feed::default();
-                self.list.reset_page();
-                view::reset_filters(&self.ui);
-                self.ui.get("state_filter").set_property("selected", 1u32);
+                self.restore_view();
                 self.page(Page::Home);
                 self.snapshot(snapshot);
                 if let Some(action) = self.pending.take() {
@@ -663,6 +661,20 @@ impl Controller {
         self.status();
     }
 
+    fn restore_view(&mut self) {
+        let view = self.prefs.list;
+        self.list
+            .restore(&self.ui, view, &self.prefs.problem_filter);
+        actions::set_sort(&self.app, view.sort);
+    }
+
+    fn save_view(&mut self, list: ListView) {
+        self.save_preferences(Preferences {
+            list,
+            ..self.prefs.clone()
+        });
+    }
+
     fn open(&mut self, event: Option<u64>) {
         if self.demo {
             self.show();
@@ -748,6 +760,10 @@ impl Controller {
                         self.page(Page::Home);
                     }
                     self.ui.show("window", false);
+                    if self.list.view() != self.prefs.list {
+                        // A notification review cleared the filters temporarily.
+                        self.restore_view();
+                    }
                 }
             }
             Quit => {
@@ -790,11 +806,17 @@ impl Controller {
             }
             Filter => {
                 self.list.reset_page();
+                if let Some(view) = self.list.changed(&self.ui) {
+                    self.save_view(view);
+                }
                 self.render();
             }
             Sort(sort) => {
-                self.list.sort = sort;
-                self.list.reset_page();
+                self.list.set_sort(sort);
+                self.save_view(ListView {
+                    sort,
+                    ..self.prefs.list
+                });
                 self.render();
             }
             More => {
@@ -802,8 +824,8 @@ impl Controller {
                 self.render();
             }
             Reset => {
-                view::reset_filters(&self.ui);
-                self.list.reset_page();
+                let view = self.list.clear(&self.ui);
+                self.save_view(view);
                 self.render();
             }
             Open => self.open(None),

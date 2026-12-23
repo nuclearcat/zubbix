@@ -5,7 +5,7 @@
 //! Rendering and filtering are local. No network request is needed to browse,
 //! sort or search a snapshot.
 use crate::{
-    model::{Comparison, Feed, Filter, Problem, Severity, Sort, Status, now},
+    model::{Comparison, Feed, Filter, ListView, Problem, Severity, Sort, Status, now},
     native::{self, Builder},
     rule::Rule,
 };
@@ -84,7 +84,8 @@ pub struct List {
     rows: Vec<Row>,
     limit: usize,
     compact: bool,
-    pub sort: Sort,
+    /// Last known state of the controls. Signals from programmatic changes match it.
+    view: ListView,
 }
 
 impl Default for List {
@@ -93,40 +94,47 @@ impl Default for List {
             rows: vec![],
             limit: PAGE_SIZE,
             compact: false,
-            sort: Sort::Severity,
+            view: ListView::default(),
         }
     }
 }
 
-fn filter<'a>(ui: &Builder, sort: Sort, rule: &'a Rule) -> Filter<'a> {
-    let index = ui.get("level_filter").property::<u32>("selected");
-    let severity = if (1..=6).contains(&index) {
-        Some(Severity::ALL[6 - index as usize])
-    } else {
-        None
-    };
-    let status = match ui.get("state_filter").property::<u32>("selected") {
-        1 => Status::Unacknowledged,
-        2 => Status::Acknowledged,
-        3 => Status::Suppressed,
-        _ => Status::Any,
-    };
-    let comparison = match ui.get("level_match").property::<u32>("selected") {
-        1 => Comparison::AtLeast,
-        2 => Comparison::Above,
-        _ => Comparison::Exactly,
-    };
-    Filter {
-        query: ui.text("search"),
-        severity,
-        comparison,
-        status,
+fn read_view(ui: &Builder, sort: Sort) -> ListView {
+    let selected = |name| ui.get(name).property::<u32>("selected");
+    let index = selected("level_filter");
+    ListView {
+        severity: (1..=6)
+            .contains(&index)
+            .then(|| Severity::ALL[6 - index as usize]),
+        comparison: match selected("level_match") {
+            1 => Comparison::AtLeast,
+            2 => Comparison::Above,
+            _ => Comparison::Exactly,
+        },
+        status: match selected("state_filter") {
+            1 => Status::Unacknowledged,
+            2 => Status::Acknowledged,
+            3 => Status::Suppressed,
+            _ => Status::Any,
+        },
         sort,
-        rule: (rule.active() && ui.active("use_rule")).then_some(rule),
+        use_filter: ui.active("use_rule"),
     }
 }
 
-pub fn reset_filters(ui: &Builder) {
+fn filter<'a>(ui: &Builder, sort: Sort, rule: &'a Rule) -> Filter<'a> {
+    let view = read_view(ui, sort);
+    Filter {
+        query: ui.text("search"),
+        severity: view.severity,
+        comparison: view.comparison,
+        status: view.status,
+        sort,
+        rule: (rule.active() && view.use_filter).then_some(rule),
+    }
+}
+
+fn reset_filters(ui: &Builder) {
     for name in ["level_filter", "level_match", "state_filter"] {
         ui.get(name).set_property("selected", 0u32);
     }
@@ -138,6 +146,44 @@ pub fn reset_filters(ui: &Builder) {
 impl List {
     pub fn needs_resize(&self, ui: &Builder) -> bool {
         self.compact != (ui.get("window").property::<i32>("default-width") < COMPACT_WIDTH)
+    }
+
+    /// Clear the search and set the controls without treating it as a user choice.
+    pub fn restore(&mut self, ui: &Builder, view: ListView, rule: &Rule) {
+        reset_filters(ui);
+        for (name, index) in [
+            ("level_filter", view.severity.map_or(0, |s| 6 - s as u32)),
+            ("level_match", view.comparison as u32),
+            ("state_filter", view.status as u32),
+        ] {
+            ui.get(name).set_property("selected", index);
+        }
+        ui.get("use_rule")
+            .set_property("active", view.use_filter && rule.active());
+        self.view = read_view(ui, view.sort);
+        self.reset_page();
+    }
+
+    /// Return the controls if the user changed them since the last call.
+    pub fn changed(&mut self, ui: &Builder) -> Option<ListView> {
+        let view = read_view(ui, self.view.sort);
+        (view != std::mem::replace(&mut self.view, view)).then_some(view)
+    }
+
+    pub fn clear(&mut self, ui: &Builder) -> ListView {
+        reset_filters(ui);
+        self.reset_page();
+        self.view = read_view(ui, self.view.sort);
+        self.view
+    }
+
+    pub fn set_sort(&mut self, sort: Sort) {
+        self.view.sort = sort;
+        self.reset_page();
+    }
+
+    pub fn view(&self) -> ListView {
+        self.view
     }
 
     pub fn reset_page(&mut self) {
@@ -158,9 +204,9 @@ impl List {
     }
 
     pub fn review(&mut self, ui: &Builder, feed: &Feed, rule: &Rule, id: u64) {
-        reset_filters(ui);
-        self.reset_page();
-        let matches = filter(ui, self.sort, rule).apply(feed);
+        // Temporary: the saved view returns when the window closes.
+        self.clear(ui);
+        let matches = filter(ui, self.view.sort, rule).apply(feed);
         if matches.iter().take(PAGE_SIZE).all(|p| p.event != id) && feed.find(id).is_some() {
             // A newly reported warning can be buried under thousands of old
             // high-severity problems. Avoid constructing widgets for all of them.
@@ -183,7 +229,7 @@ impl List {
     }
 
     pub fn render(&mut self, ui: &Builder, feed: &Feed, rule: &Rule) {
-        let filter = filter(ui, self.sort, rule);
+        let filter = filter(ui, self.view.sort, rule);
         let matches = filter.apply(feed);
         let count = matches.len();
         let filtered = filter.active() && !feed.problems.is_empty();

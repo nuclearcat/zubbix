@@ -73,6 +73,21 @@ pub fn enable(app: &Application, name: &str, enabled: bool) {
     }
 }
 
+/// Update the menu's selected item without emitting an action.
+pub fn set_sort(app: &Application, sort: Sort) {
+    let name = match sort {
+        Sort::Severity => "severity",
+        Sort::Newest => "newest",
+        Sort::Oldest => "oldest",
+    };
+    if let Some(action) = app
+        .lookup_action("sort")
+        .and_then(|a| a.downcast::<SimpleAction>().ok())
+    {
+        action.set_state(&name.to_variant());
+    }
+}
+
 pub fn bind(app: &Application, ui: &Builder, tx: &Sender<Message>) {
     use Action::*;
     for (name, action, keys) in [
