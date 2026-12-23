@@ -60,7 +60,7 @@ Download the **[latest release](https://github.com/nuclearcat/zubbix/releases/la
 From the folder containing both files, verify the download and install it with APT.
 
 ```sh
-deb="zubbix_0.1.3_$(dpkg --print-architecture).deb"
+deb="zubbix_0.1.4_$(dpkg --print-architecture).deb"
 sha256sum -c "$deb.sha256" && sudo apt install "./$deb"
 ```
 
